@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>从资料自动整理 · 认知工作台</title><link rel="stylesheet" href="/wiki.css"><script type="module" src="/extract.mjs"></script></head>
+<body><header><a href="/wiki">← Wiki</a><a href="/#knowledge-graph">知识图谱 →</a></header>
+<main><h1>从资料自动整理</h1><p>只处理你明确选择的资料版本。先预览证据，再决定是否保存。此流程不调用模型。</p>
+<form id="find"><label for="query">按标题找资料</label><div class="row"><input id="query" maxlength="100" type="search"><button>找资料</button></div></form>
+<form id="add"><label for="source-picker">可选资料版本</label><div class="row"><select id="source-picker" required></select><button>加入范围</button></div></form>
+<h2>这次处理的资料</h2><ul id="chosen"></ul>
+<form id="configure"><label for="mode">整理方式</label><select id="mode"><option value="wiki">Wiki 草稿建议</option><option value="graph">提取图谱关系</option></select>
+<div id="wiki-settings"><label for="granularity">篇幅粒度</label><select id="granularity"><option value="source">按资料成篇</option><option value="line">每条证据行一篇</option></select>
+<label for="requirements">生成要求</label><select id="requirements"><option value="compact">简要 · 最多 2 段证据</option><option value="balanced" selected>标准 · 最多 4 段证据</option><option value="detailed">详细 · 最多 6 段证据</option></select></div>
+<div id="graph-settings" hidden><label for="library">本次资料范围名称</label><input id="library" maxlength="100" value="个人资料库">
+<label for="scope">关系类型</label><select id="scope"><option value="all">所有支持的关系</option><option value="dependencies">依赖</option><option value="destinations">写入与投递</option><option value="settings">重试次数与缓存有效期</option></select></div>
+<label for="focus">提取重点（可选，只保留含该词的原文）</label><input id="focus" maxlength="100" type="search">
+<div class="row"><button class="primary">运行预览</button></div></form>
+<p id="feedback" role="status"></p><section id="results" hidden aria-labelledby="results-title"><h2 id="results-title" tabindex="-1">预览结果</h2><div id="contents"></div></section>
+</main></body></html>

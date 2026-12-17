@@ -1,0 +1,15 @@
+.scope-shell {width:min(100% - 2rem, 72rem);margin:1.75rem auto;}
+.scope-shell > header {display:flex;align-items:start;justify-content:space-between;flex-wrap:wrap;gap:1rem;border-bottom:1px solid var(--line);padding-bottom:1rem;}
+.scope-shell > header h1 {margin:0;}
+.scope-shell > header p {margin:.25rem 0;}
+.scope-grid {display:grid;grid-template-columns:minmax(13rem,18rem) minmax(0,1fr);gap:1.5rem;}
+.scope-grid > aside {border-right:1px solid var(--line);padding:1rem 1rem 0 0;}
+.scope-toolbar {display:flex;align-items:center;flex-wrap:wrap;gap:.4rem;}
+.scope-toolbar input {min-width:11rem;flex:1;}
+.scope-actions {display:flex;flex-direction:column;gap:.35rem;margin:1rem 0;}
+.scope-shell button {margin-block:.25rem;}
+.scope-shell details {margin:.65rem 0;}
+.scope-shell article {border-bottom:1px solid var(--line);padding:.65rem 0;}
+.scope-shell article p {white-space:pre-wrap;overflow-wrap:anywhere;}
+.scope-shell footer {display:flex;gap:.5rem;}
+@media (max-width:650px){.scope-grid {grid-template-columns:1fr;gap:.5rem;}.scope-grid > aside {border-right:0;border-bottom:1px solid var(--line);padding-right:0;}}

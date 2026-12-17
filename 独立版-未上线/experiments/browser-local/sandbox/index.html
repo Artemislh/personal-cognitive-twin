@@ -1,0 +1,6 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; frame-src 'self'; worker-src 'self'; connect-src 'none';">
+<title>隔离本机对话验证</title><h1>隔离本机对话验证</h1>
+<p>验证下载和推理在两个隔离页面中进行。只使用固定测试句，不读取知识库。</p>
+<label><input id="dedicated" type="checkbox" checked>使用独立的限网 Worker</label><button id="verify-wasm" type="button">仅验证 WASM 与网络隔离</button><p><label for="weights-file">可选的已下载模型文件</label> <input id="weights-file" type="file" accept=".gguf"><button id="verify-file" type="button" disabled>用此文件生成固定测试句</button></p><button id="verify" type="button">开始隔离验证</button><p id="status" role="status">还没开始。</p><pre id="output"></pre>
+<script src="./parent.js" defer></script></html>

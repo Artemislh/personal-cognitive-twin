@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>个人认知数字分身 · 知识图谱</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" type="module"></script>
+<body>
+<a class="skip-link" href="#workspace">跳到当前功能</a>
+<header class="app-header">
+  <div class="brand"><a class="brand-symbol" href="#agent" aria-label="认知工作台首页"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="5" cy="5" r="2"/><circle cx="15" cy="9" r="2"/><circle cx="7" cy="15" r="2"/><path d="m7 6 6 2m0 2-4 4"/></svg></a><div><h1>认知工作台</h1><p>个人认知数字分身</p></div></div>
+  <div class="topbar"><span class="current-workspace" id="current-workspace">对话</span><div class="top-actions"><a href="#records" class="global-search" id="global-search"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8.5" cy="8.5" r="4.5"/><path d="m12 12 4.5 4.5"/></svg><span>搜索资料</span><kbd class="search-key" aria-hidden="true">⌘ K</kbd></a><span class="badge"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="9" width="10" height="8" rx="2"/><path d="M7 9V6a3 3 0 0 1 6 0v3"/></svg>仅自己可见</span><a href="#settings" class="mobile-settings" aria-label="设置与备份"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="5"/><circle cx="10" cy="10" r="1.5"/><path d="M10 2v3m0 10v3m8-8h-3M5 10H2"/></svg></a></div></div>
+</header>
+<div class="app-shell">
+<nav class="app-nav" id="app-nav" aria-label="主要功能">
+<p class="nav-label">工作区</p>
+<a href="#agent" aria-current="page"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 4h14v9H9l-5 3v-3H3z"/></svg><span>对话</span></a>
+<a href="#reference-library"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 4v12m5-12v12m5-12 2 12M2 17h16"/></svg><span>资料库</span></a>
+<a href="#knowledge-graph"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="4" cy="5" r="2"/><circle cx="16" cy="9" r="2"/><circle cx="6" cy="15" r="2"/><path d="m6 6 8 2m0 2-6 4"/></svg><span>知识图谱</span></a>
+<a href="#memory"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4" y="3" width="12" height="14" rx="2"/><path d="M7 8h6m-6 4h4"/></svg><span>记忆与复习</span></a>
+<div class="nav-foot"><a href="#settings"><svg class="ui-icon" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="5"/><circle cx="10" cy="10" r="1.5"/><path d="M10 2v3m0 10v3m8-8h-3M5 10H2"/></svg><span>设置与备份</span></a><span class="workspace-owner"><span class="owner-avatar" aria-hidden="true">我</span>私人工作区</span></div>
+</nav>
+<main id="workspace" tabindex="-1">
+<section class="workspace-pane" id="reference-library" data-pane="library" aria-labelledby="library-title" hidden>
+<div class="pane-head"><div><h2 id="library-title">资料库</h2><p>搜索、筛选和核对入库资料。</p></div><div class="actions"><a class="action-link secondary" href="/scoped-knowledge">知识空间</a><a class="action-link secondary" href="/wiki">主题 Wiki</a><a class="action-link secondary" href="#note-entry">写笔记</a><a class="action-link primary-link" href="#import-center">导入资料</a></div></div>
+<section class="card records" id="records" aria-label="搜索与阅读资料">
+  <div class="library-board">
+    <div class="library-results">
+      <form id="search-form" role="search"><label class="visually-hidden" for="search-query">搜索资料标题或原文</label><input id="search-query" required maxlength="100" type="search" placeholder="搜索资料标题或原文"><button type="submit">搜索</button></form>
+    <div class="library-scopes" role="group" aria-label="筛选当前返回的资料">
+      <button type="button" class="library-scope" aria-pressed="true" data-source-scope="all">全部资料</button>
+      <button type="button" class="library-scope" aria-pressed="false" data-source-scope="archive">历史聊天</button>
+      <button type="button" class="library-scope" aria-pressed="false" data-source-scope="dialogue">站内对话</button>
+      <button type="button" class="library-scope" aria-pressed="false" data-source-scope="material">笔记与文件</button>
+    </div>
+
+      <div class="results-head"><h3 id="results-title">最近入库</h3><button type="button" class="link" id="clear-search" hidden>返回最近入库</button></div><p id="search-feedback" role="status"></p><ul id="sources"></ul>
+    </div>
+    <section class="library-proof" aria-labelledby="library-proof-title"><div class="split-heading"><h3 id="library-proof-title">核对原文</h3><button type="button" class="secondary" id="library-proof-close">关闭</button></div><p id="library-proof-hint" class="muted">选择一条资料，在这里查看原文和资料操作。</p><div id="source-detail" class="source-detail" tabindex="-1" aria-live="polite" hidden></div></section>
+  </div>
+</section>
+<details class="card twin" id="twin"><summary>证据问答</summary><p>按问题查找站内原文，不调用外部模型。</p>
+<form id="twin-ask"><label for="twin-query">问你的资料，或输入主题复习</label><div class="actions"><input id="twin-query" required maxlength="100" type="search" placeholder="输入要查证的问题"><button type="submit">查证据</button></div><label class="toggle"><input id="twin-include-dialogue" type="checkbox" checked>也查我在站内说过的原话</label><label for="twin-evidence-role">原文来源（不影响已确认记忆）</label><select id="twin-evidence-role"><option value="all">全部</option><option value="user">只看用户原话</option><option value="assistant">只看历史助手回复</option><option value="material">只看文档和笔记</option></select></form>
+<p id="twin-status" role="status"></p><div id="twin-answer"></div>
+</details>
+</section>
+<section class="workspace-pane" data-pane="dialogue" aria-labelledby="dialogue-title">
+<section class="card agent dialogue-workbench" id="agent" aria-labelledby="dialogue-title"><div class="dialogue-main">
+<div class="pane-head dialogue-head"><div><h2 id="dialogue-title">和分身对话</h2><p id="agent-model">正在检查对话模式…</p></div><a class="action-link secondary" href="#reference-library">浏览资料</a></div>
+<div id="agent-turns" aria-label="最近对话" aria-live="polite"></div>
+<details class="dialogue-tools"><summary>对话工具</summary><div class="actions"><a class="action-link secondary" href="#twin">查站内证据</a><button id="agent-decision-open" type="button" class="secondary">对照已确认的决定</button></div><section id="agent-decision-result" aria-live="polite"></section>
+<details id="local-panel" hidden><summary>浏览器本机模型（实验）</summary>
+<p id="local-hosted-note">首次准备约下载 500 MB，只下载公开文件。模型准备后可在当前页面复用。刷新后可以重新下载，或使用已下载的同一模型文件。你明确选择本机回复时，站点先保存你的原话。默认只处理当前一句。你也可以另行允许本轮读取少量相关文字，不带完整历史。生成的回复只在本页显示，不写入站点。你也可逐次勾选继续本页最近两轮，不会加载站外对话。</p>
+<p id="local-offline-note" hidden>仅用你选的两份本机文件。按大小和 SHA-256 核对后才启动；不会联网下载或调用云端。独立版使用说明列出了文件。按次选择本机回复；原话先存在本机，生成的回答只在当前页显示。小模型可能答错。</p>
+<div class="actions"><button type="button" id="local-prepare" class="secondary">准备本机模型</button><button type="button" id="local-stop" class="secondary" disabled>停止并释放模型</button><button type="button" id="local-clear-history" class="secondary" disabled>清空本页的本机对话</button></div>
+<div class="actions"><label for="local-file">复用已下载的模型（GGUF）</label><input id="local-file" type="file" accept=".gguf"><span id="local-wasm-choice" hidden><label for="local-wasm">本机运行文件（WASM）</label><input id="local-wasm" type="file" accept=".wasm"></span><button type="button" id="local-prepare-file" class="secondary" disabled>用选中的文件准备</button></div><p id="local-offline-files" hidden></p><p id="local-status" role="status"></p></details>
+<section id="agent-local-review-group" class="agent-turn" aria-label="本机两轮证据整理" aria-live="polite" hidden></section>
+</details>
+<p id="agent-status" role="status"></p><section id="agent-local-answer" class="agent-turn" hidden aria-live="polite"></section><section id="agent-scope-choice" class="agent-turn" hidden aria-label="选择这轮要查的资料"><strong>这轮只查你选的一份</strong><div class="actions" id="agent-scope-options"></div><div id="agent-scope-result" aria-live="polite"></div></section><section id="agent-source-inspect" hidden aria-label="本轮来源核对"><p>核对刚发出的这轮对话：每次只打开你选的一条来源，不调用模型。编号只对本轮有效，最多保留 10 分钟。</p><div class="actions"><label for="agent-source-number">本轮来源编号</label><select id="agent-source-number"><option value="">请选择</option><option value="1">来源 1</option><option value="2">来源 2</option><option value="3">来源 3</option></select><button type="button" id="agent-source-open" disabled>查看所选来源原文</button></div><div id="agent-source-result" aria-live="polite"></div></section><form id="agent-form"><label for="agent-message">告诉分身一件事，或问它一个问题</label><textarea id="agent-message" rows="3" required maxlength="1800" placeholder="记下一件事，或问一个问题…"></textarea>
+<fieldset id="agent-options" hidden><legend>本次回复权限</legend><label class="toggle"><input type="checkbox" id="agent-use-model">允许把这条消息发给云端模型生成回复</label><label class="toggle"><input type="checkbox" id="agent-use-context" disabled>也附带少量相关记忆、摘录和近期对话</label></fieldset>
+<label class="toggle" id="local-choice" hidden><input id="agent-use-local" type="checkbox" disabled>这次用本机模型回复</label>
+<label class="toggle" id="local-context-choice" hidden><input id="agent-local-context" type="checkbox" disabled>仅本轮允许本机模型读取少量相关原文和已确认记忆（不发送给云端模型）</label>
+<label class="toggle" id="local-history-choice" hidden><input id="agent-local-history" type="checkbox" disabled>本轮只续接本页最近两条本机对话中的我的原话（不读历史档案或旧模型回复）</label>
+<div class="actions composer-footer"><span class="compose-scope" id="compose-scope">本轮仅用站内资料</span><span class="compose-actions"><span id="send-shortcut" class="muted" aria-hidden="true">⌘ / Ctrl + ↵</span><button id="agent-send" type="submit">发送</button></span></div></form>
+</div>
+<aside class="dialogue-proof" id="dialogue-proof" aria-labelledby="dialogue-proof-title" hidden>
+  <div class="split-heading"><h3 id="dialogue-proof-title" tabindex="-1">核对证据</h3><button type="button" id="dialogue-proof-close" class="secondary">关闭</button></div>
+  <div id="dialogue-proof-content" aria-live="polite"></div>
+  <button type="button" id="dialogue-proof-return" class="secondary">返回当前对话</button>
+</aside>
+</section>
+</section>
+<section class="workspace-pane" data-pane="graph" aria-labelledby="graph-title" hidden>
+<section class="card graph" id="knowledge-graph" aria-labelledby="graph-title">
+<div class="pane-head graph-head">
+  <div><h2 id="graph-title">知识图谱</h2><p>聊天提及用于找原话；只有已确认关系才进入图谱。</p></div>
+  <div class="actions"><a href="/extract" class="action-link secondary">提取关系</a></div>
+  <div class="graph-mode" role="group" aria-label="图谱类型">
+    <button type="button" class="secondary" id="archive-map-mode" aria-pressed="true" aria-controls="archive-map">聊天提及</button>
+    <button type="button" class="secondary" id="confirmed-map-mode" aria-pressed="false" aria-controls="confirmed-map">已确认关系</button>
+  </div>
+</div>
+<div id="archive-map">
+  <div class="archive-map-toolbar">
+    <details class="archive-topic-index" id="archive-topic-index">
+      <summary><span>主题</span><span id="archive-topic-current" class="muted"></span></summary>
+      <div class="archive-topic-options"><div id="archive-map-topics" class="archive-map-topics" role="group" aria-label="可筛选的聊天主题"></div>
+      <p id="archive-topic-empty" class="archive-topic-empty muted">正在读取主题…</p></div>
+    </details>
+    <form id="archive-map-search" role="search"><label class="visually-hidden" for="archive-map-query">按关键词找原话</label><input id="archive-map-query" minlength="2" maxlength="36" required type="search" placeholder="在已导入的原话里找关键词"><button type="submit">查找</button></form>
+    <button type="button" class="secondary" id="archive-map-reset" hidden>返回主题浏览</button>
+  </div>
+  <div class="archive-map-board">
+    <section id="archive-map-main" class="archive-map-main" aria-labelledby="archive-map-title">
+      <div class="archive-map-section-head"><p class="archive-map-label">关联对话</p><h3 id="archive-map-title" tabindex="-1">聊天主题</h3></div>
+      <p id="archive-map-status" role="status">打开图谱后读取已导入的对话。</p>
+      <div id="archive-map-results"></div>
+    </section>
+    <section class="archive-map-evidence" id="archive-map-evidence" aria-labelledby="archive-evidence-title">
+      <div class="archive-map-section-head"><p class="archive-map-label">来源核对</p><h3 id="archive-evidence-title">原话证据</h3></div>
+      <p id="archive-map-hint" class="archive-map-hint muted">选择一段对话，查看对应原话。命中的词会高亮。</p>
+      <div id="archive-map-source" class="source-detail" tabindex="-1" aria-live="polite" hidden></div>
+      <button type="button" id="archive-map-back" class="secondary" hidden>关闭原话</button>
+    </section>
+  </div>
+  <footer class="archive-map-footer">
+    <p id="archive-map-coverage" class="muted"></p>
+    <details class="map-explainer"><summary>主题范围与规则</summary><p>只匹配你在已导入聊天的可核对分支里说过的词。助手回复、未核实的分支和疑似凭证不会用来连线。提到一个主题不代表你确认了某项关系；这里不调用模型，也不改写画像。</p></details>
+  </footer>
+</div>
+<div id="confirmed-map" hidden>
+<div class="top"><div><h3>已经写入图谱的关系</h3><p id="counts">正在加载</p></div><label class="toggle"><input type="checkbox" id="history">显示历史关系</label></div>
+<details class="graph-explorer"><summary>搜索节点和关系路径</summary>
+<p>只用已存入的关系。查路径时只用当前版本；历史记录可以在邻居查询里单独打开。</p>
+<div class="graph-query">
+  <div><label for="graph-start">起点或关键词</label><input id="graph-start" type="search" maxlength="100" placeholder="输入节点名或关键词"></div>
+  <div><label for="graph-end">终点（只在查路径时填写）</label><input id="graph-end" type="search" maxlength="100"></div>
+</div>
+<div class="actions"><label class="toggle"><input id="graph-two" type="checkbox">展开两层邻居</label><label class="toggle"><input id="graph-directed" type="checkbox" checked>路径只沿箭头方向</label></div>
+<div class="actions"><button type="button" id="graph-neighbors">查邻居</button><button type="button" id="graph-path">查路径</button><button type="button" class="secondary" id="graph-reset">返回整张图</button></div>
+<p id="graph-explore-status" role="status"></p><div id="graph-explore-results"></div></details>
+<div id="graphwrap"><svg id="graph" role="group" aria-label="可交互知识图谱"></svg><p id="empty" hidden>还没有关系。写一条笔记并确认关系，图谱才会显示节点。</p></div>
+<p class="graph-mobile-hint">在图谱内横向滑动，查看其余节点。</p>
+<div class="actions relation-mode"><button id="graph-show-canvas" type="button" class="secondary" aria-pressed="true">图谱画布</button><button id="graph-show-list" type="button" class="secondary" aria-pressed="false">关系列表</button><button id="graph-overview" type="button" class="secondary" aria-pressed="false">查看整图</button></div><ul id="graph-relation-list" aria-label="当前范围内的关系" hidden></ul>
+<div id="selection" class="selection" aria-live="polite">点击节点或连线查看证据。</div></div></section>
+</section>
+<section class="workspace-pane" id="import-center" data-pane="import" aria-labelledby="import-center-title" hidden>
+<div class="pane-head"><div><h2 id="import-center-title">导入资料</h2><p>先预览，再选择要保存的内容。预览不会上传文件。</p></div><a class="action-link secondary" href="#reference-library">返回资料库</a></div>
+<nav class="subnav route-nav" data-section-nav aria-label="导入方式"><a href="#history-import">ChatGPT 历史</a><a href="#document-import">PDF、文本和文档</a><a href="#note-entry">手工笔记</a></nav>
+<section class="card" id="history-import" data-section hidden><h2>导入历史聊天</h2><p>选择 ChatGPT 的 ZIP 或 conversations JSON。先检查，再勾选并导入。</p><details><summary>导入哪些内容？</summary><p>选择 ChatGPT 导出的 ZIP 或 conversations JSON。先在本机检查，再勾选要导入的对话（含归档）。只保存所选聊天原文和消息时间，不调用模型。可在知识图谱查看聊天主题；主题不会自动成为已确认关系。含密码、密钥或不想保存的对话请不要勾选。附件、音频和其他账号资料不会上传。中断后可重新选择同一导出；点导入后只先用分块编号和校验值查重，已有的相同分块不会重发正文或覆盖当前版本。编辑过的历史分支仍可查原文，但不会作为当前记忆；分支无法核实的资料只进原文库。遇到无法读取或冲突的分卷，可在确认后只处理可读对话；哪怕所选都保存了，也不代表历史完整。</p></details><label for="import-files">聊天导出文件</label><input type="file" id="import-files" accept=".zip,.json,application/json,application/zip" multiple><div class="actions"><button type="button" id="inspect-archive">检查文件</button><button type="button" id="start-archive" disabled>导入到私有知识库</button><button type="button" class="secondary" id="stop-archive" disabled>停止导入</button></div><p id="import-status" role="status"></p><div id="archive-receipt" aria-live="polite"></div><label class="toggle" id="archive-partial-choice" hidden><input id="archive-partial-ack" type="checkbox">只处理可读的对话。我知道仍有内容未读到。</label><div id="archive-review-next" aria-live="polite"></div><button id="archive-save-receipt" type="button" class="secondary" disabled>下载仅含数量的核对清单</button><fieldset id="archive-selection" hidden><legend>选择要保存的对话</legend><div class="actions"><button type="button" class="secondary" id="archive-all">选中未标记的对话</button><button type="button" class="secondary" id="archive-none">清空选择</button></div><label class="toggle" id="archive-sensitive-choice" hidden><input id="archive-allow-sensitive" type="checkbox">允许我手动选择已标记对话（可能把明文凭证存进知识库）</label><p id="archive-count" role="status"></p><div id="archive-list"></div></fieldset><div id="archive-copy-preview" aria-live="polite"></div></section><section class="card" id="document-import" data-section hidden><h2>导入文件</h2>
+<p>支持文本、Markdown、源码、DOCX、已保存的网页和文字型 PDF。先预览，再保存所选文字。</p>
+<details><summary>扫描件、照片：使用本机 OCR 工具</summary>
+<p>站点不会上传扫描原件，也不会自动执行 OCR。先下载工具，再在有 Node.js 和 Tesseract 的电脑上运行；PDF 还需要本机 Poppler。处理默认使用已安装的英文包。中文识别需本机安装简体中文语言数据。可到 <a href="https://tesseract-ocr.github.io/tessdoc/Data-Files" target="_blank" rel="noopener noreferrer">Tesseract 官方语言数据说明</a>查看来源。</p>
+<p><a class="link" href="/ocr/twin-scan-local.mjs">下载本机扫描文字工具</a></p>
+<pre>node twin-scan-local.mjs --check --lang=chi_sim
+node twin-scan-local.mjs 扫描件.pdf 识别结果.twin-scan.json --lang=chi_sim --pages=1-5</pre><p>若语言数据放在单独目录，两条命令都可加 <code>--tessdata-dir=语言包目录</code>。</p>
+<p>单轮最多 12 页、原件不超过 8 MB。PNG/JPEG 不用写页码。把生成的 <code>.twin-scan.json</code> 选到下面，逐页展开核对，只勾选要保存的页。识别质量提示仅供参考。</p></details>
+<label for="document-files">选取文件</label><input id="document-files" type="file" accept=".txt,.md,.markdown,.csv,.log,.json,.java,.js,.ts,.py,.sql,.html,.htm,.docx,.pdf" multiple>
+<div class="actions"><button type="button" id="document-inspect" class="secondary">在本机检查</button><button type="button" id="document-save" disabled>保存勾选的文字</button></div>
+<div id="document-preview"></div><p id="document-status" role="status"></p></section>
+<section class="card note" id="note-entry" data-section hidden><h2>写笔记</h2><p>可以只保存原文。要更新图谱，请先检查并勾选候选关系。</p>
+<form id="ingest"><label for="key">资料编号</label><input id="key" required maxlength="100" placeholder="留空时由系统生成（仅保存原文）"><label for="title">标题</label><input id="title" required maxlength="120" placeholder="笔记标题">
+<label for="body">原文与关系</label><textarea id="body" required maxlength="20000" rows="6" placeholder="输入要保存的原文"></textarea>
+<div class="actions"><button type="button" class="secondary" id="extract">提取候选</button><button type="button" id="save-raw">仅存原文</button><button type="submit" id="save" class="secondary">更新图谱</button></div><div id="candidates" hidden aria-live="polite"></div></form>
+<p id="status" role="status"></p>
+<details class="format-reference"><summary id="sample">查看格式示例（只读）</summary><p>下面是假设内容，仅说明格式。展开不会填表、保存资料或修改图谱。</p><pre>任务队列 → 投递至 → 通知服务</pre></details></section>
+</section>
+<section class="workspace-pane" id="memory" data-pane="memory" aria-labelledby="memory-title" hidden>
+<div class="pane-head"><div><h2 id="memory-title">记忆与复习</h2><p>核对候选记忆、回看已确认的变化，或做一次复习。</p></div></div>
+<div class="actions memory-shortcuts" role="group" aria-label="记忆工作模式">
+<button id="flow-inbox" type="button" class="secondary" aria-pressed="false" aria-controls="learning-result">待确认</button>
+<button id="flow-timeline" type="button" class="secondary" aria-pressed="false" aria-controls="timeline-result">已确认</button>
+<button id="flow-study" type="button" class="secondary" aria-pressed="false" aria-controls="twin-ledger">复习</button>
+
+</div>
+<section class="card memory-review" id="memory-review" aria-labelledby="memory-review-title" hidden><h3 id="memory-review-title">核对记忆</h3><p id="memory-review-status" role="status"></p><div id="memory-review-result"></div></section>
+<details id="knowledge-tools"><summary>相关工具</summary><div class="actions"><button class="secondary" type="button" id="twin-history" data-memory-tool="timeline">查看记忆版本</button><button class="secondary" type="button" id="cognitive-timeline" data-memory-tool="timeline">认知变化时间线</button><button class="secondary" type="button" id="twin-reviews" data-memory-tool="study">查看复习清单</button><button class="secondary" type="button" id="twin-trials" data-memory-tool="timeline">查看试行计划</button><button class="secondary" type="button" id="recall-cards" data-memory-tool="study">主动回忆题</button><button class="secondary" type="button" id="transfer-cards" data-memory-tool="study">证据迁移练习</button><button class="secondary" type="button" id="learning-inbox" data-memory-tool="inbox">待审核记忆</button><button class="secondary" type="button" id="archive-curation" data-memory-tool="inbox">整理所选聊天档案</button><button class="secondary" type="button" id="twin-changes" data-memory-tool="inbox">查看对话中的变化</button></div><div id="trial-result" aria-live="polite"></div><div id="archive-curation-result" aria-live="polite"></div></details><h3 id="memory-results-title" hidden></h3><p class="muted" id="twin-stats"></p><div id="twin-ledger"></div><div id="timeline-result" aria-live="polite"></div><div id="learning-result" aria-live="polite"></div>
+</section>
+<section class="workspace-pane" id="settings" data-pane="settings" aria-labelledby="settings-title" hidden>
+<div class="pane-head"><div><h2 id="settings-title">设置</h2><p>管理你的工作台、模型和数据。</p></div><a class="action-link secondary" id="leave-settings" href="#agent">返回工作台</a></div>
+<nav class="subnav route-nav settings-subnav" data-section-nav aria-label="设置分类"><a href="#personal-space-settings">常规</a><a href="#model-control">模型与运行</a><a href="#backup">数据与备份</a><a href="#workflow">隐私与权限</a></nav>
+<div id="personal-space-settings" data-section hidden></div>
+<section class="card settings-card" id="model-control" data-section hidden>
+  <h2>模型与运行</h2>
+  <p>把模型可用状态与本轮授权分开。凭据仅通过部署密钥管理，不进入聊天、备份或日志；这个页面不接收密钥。</p>
+  <div id="model-control-readiness" class="settings-facts"></div>
+  <form id="model-control-form">
+    <label class="toggle"><input type="checkbox" id="model-control-allow">允许在云端模型配置完成后，逐轮选择云端回复</label>
+    <div class="actions"><button type="submit" id="model-control-save">核对设置</button><button type="button" class="secondary" id="model-control-reload">重读状态</button></div>
+    <div id="model-control-confirm" hidden></div>
+  </form>
+  <p id="model-control-message" role="status"></p>
+  <a href="#local-panel" class="action-link secondary">在对话中准备本机模型</a>
+</section>
+<div class="card" id="workflow" data-section hidden aria-labelledby="workflow-title">
+<h2 id="workflow-title">隐私与权限</h2>
+<p>工作台只有你能访问。对话不会自动把历史资料交给模型。</p>
+<details><summary>当前可用状态与资料覆盖</summary>
+<p id="workflow-state" role="status">分身状态加载中。浏览器本机模型需按设备准备；关页后的整理未启用。</p>
+<button type="button" id="workflow-coverage" class="secondary">查看本站资料数量</button>
+<div id="workflow-coverage-result" aria-live="polite"></div>
+</details>
+<section class="card governance" id="governance"><details><summary>管事人：分身权限与问题处理</summary>
+<p>对话 Agent 接待你；整理 Agent 整理证据并提议记忆；遇到缺证据、模型故障或记忆冲突时，由管事人处理，不能替你签字。</p>
+<button type="button" class="secondary" id="governor-load">查看权限、画像与协调记录</button>
+<div id="governor-result" aria-live="polite"></div>
+<details id="governor-queue"><summary>三角色证据交接</summary>
+<p>只处理已提交的证据缺口，原回复照旧。整理者核对原文，管事人允许后才把引用交回对话；不会确认为记忆。</p>
+<button type="button" class="secondary" id="governor-queue-load">查看证据交接队列</button><div id="governor-queue-result" aria-live="polite"></div></details>
+<h3>Harness 控制台</h3><p>查看三角色的运行计数与反馈，用虚构数据检查关键边界；不读取你的聊天来测试，也不自动改规则。</p>
+<div class="actions"><button type="button" class="secondary" id="control-count">查看运行记录</button><button type="button" class="secondary" id="control-check">运行规则自检</button><button type="button" class="secondary" id="cloud-curation-status">查看后台整理就绪状态</button><button type="button" class="secondary" id="cloud-curation-check">演练后台整理权限</button><button type="button" class="secondary" id="control-links">管理问法纠错</button><button type="button" class="secondary" id="control-metrics">已保存的纠错验证</button></div><div id="control-result" aria-live="polite"></div></details></section>
+</div>
+<section class="card" id="backup" data-section hidden><h2>数据与备份</h2>
+<div class="actions"><a href="/material-admin" class="action-link secondary">资料处理、存储与版本</a><a href="/rep-integrations" class="action-link secondary">网络搜索、MCP 与 Skill</a></div>
+<p>下载站内备份，保存到你自己控制的地方。备份包含私密原文，不包含模型密钥；请不要公开分享。</p>
+<div class="actions"><a class="action-link primary" href="/api/export">下载知识库备份</a><a class="link" href="/backup/restore-twin.mjs">下载本地恢复工具</a><a class="link" href="/backup/twin-backup-reader.html">下载离线阅读器</a></div>
+<p id="standalone-download"><a class="link" href="/backup/standalone.tar.gz">下载本机独立版</a>。可用 Node.js 24 直接启动；也附可选 Docker Compose 配置（未实机验证）。不影响线上站点。</p>
+<label for="backup-file">在本机校验备份（JSON）</label><input type="file" id="backup-file" accept=".json,application/json">
+<div class="actions"><button type="button" id="backup-check">在本机校验</button></div><div id="backup-report" role="status"></div>
+<p>只想查看备份时，下载并双击离线阅读器，再选择备份 JSON；无需登录或安装数据库。阅读器不会上传内容，也能在本机用聊天导出文件核对这份备份的导入覆盖。</p>
+<details><summary>恢复到本地新数据库</summary><p>校验文件时不会上传，也不会改动站点。恢复工具需要 Node.js 24，把备份和工具放到同一目录后执行：</p>
+<pre>node restore-twin.mjs personal-cognitive-twin.json 认知分身-恢复.sqlite</pre>
+<p>只能写入不存在的新文件，恢复的是备份当时的状态，不会覆盖现有本地文件或线上站点。整库恢复仅支持新的本地数据库，不支持合并或覆盖现有库。</p></details>
+<details id="backup-plan"><summary>比较两份备份，预检恢复冲突</summary>
+<p>选取待恢复备份和目标知识库的备份（各不超过 25 MB）。只在这个浏览器里比较来源版本和图谱引用，不上传文件，不连接目标知识库，也不执行恢复。</p>
+<label for="backup-plan-source">待恢复备份</label><input id="backup-plan-source" type="file" accept=".json,application/json">
+<label for="backup-plan-target">目标知识库的备份</label><input id="backup-plan-target" type="file" accept=".json,application/json">
+<div class="actions"><button type="button" id="backup-plan-check">比较两份快照</button></div><div id="backup-plan-report" role="status"></div></details>
+<details id="single-recovery"><summary>从备份另存一条资料</summary>
+<p>在浏览器检查备份，选择一条笔记或文档的最新快照后先看原文。只有你确认，才会发送这条的原编号、版本、标题和原文，并另存到这个私有知识库；不会上传整个备份，不会覆盖现有资料，也不会恢复画像、图谱或聊天。</p>
+<label for="single-recovery-file">选取由本系统导出的备份 JSON（不超过 25 MB）</label><input id="single-recovery-file" type="file" accept=".json,application/json">
+<div class="actions"><button type="button" id="single-recovery-inspect">在本机检查可恢复资料</button><button type="button" id="single-recovery-reset" class="secondary" disabled>取消并清除预览</button></div>
+<p id="single-recovery-status" role="status"></p>
+<div id="single-recovery-list" hidden><label for="single-recovery-query">按备份里的标题或编号查找</label><input id="single-recovery-query" type="search" maxlength="120">
+<button type="button" id="single-recovery-find" class="secondary">在本机查找</button>
+<label for="single-recovery-pick">选择一条资料</label><select id="single-recovery-pick"></select>
+<button type="button" id="single-recovery-preview" disabled>预览所选原文</button>
+<button type="button" id="single-recovery-compare" class="secondary" disabled>与站点版本只读核对</button><p>核对只发送这条资料的临时校验值，不发送编号、标题、正文或整个文件，不执行恢复。比较标题、原文和关联关系的内容，不比较版本序号。</p><p id="single-recovery-compare-result" role="status"></p></div>
+<div id="single-recovery-selected" aria-live="polite"></div></details>
+</section>
+</section>
+</main></div>
+</body></html>

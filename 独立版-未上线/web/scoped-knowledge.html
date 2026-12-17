@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>知识空间 · 认知工作台</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/scoped-knowledge.css">
+<script type="module" src="/scoped-knowledge.mjs"></script>
+<body><main class="scope-shell">
+<header><a href="/#reference-library">← 返回资料库</a><div><h1>知识空间</h1><p>把不同主题的消息和常见问答，放在各自的私有知识库。</p></div><a href="/scoped-viewer">访客入口</a><span class="badge">私有 · 空间所有者</span></header>
+<div class="scope-grid">
+<aside aria-label="知识空间导航">
+<form id="scope-select"><label for="scope-space">当前空间</label><select id="scope-space"></select><label for="scope-base">当前知识库</label><select id="scope-base"></select></form>
+<details><summary>新建空间</summary><form id="scope-add-space"><label for="scope-name">空间名称</label><input id="scope-name" name="name" maxlength="60" required><button>创建空间</button></form></details>
+<details id="scope-base-create" hidden><summary>新建知识库</summary><form id="scope-add-base"><label for="scope-base-name">知识库名称</label><input id="scope-base-name" name="name" maxlength="60" required><button>创建知识库</button></form></details>
+<details id="scope-policy" hidden><summary>空间记忆设置</summary>
+<form id="scope-policy-form">
+<label class="toggle"><input type="checkbox" id="scope-capture"> 允许手动收入本空间消息</label>
+<label class="toggle"><input type="checkbox" id="scope-recall"> 允许检索和查看本空间原文</label>
+<p>关闭检索不会删除已存原文。手写 FAQ 仍可查看，不读取工作台对话或其他空间。</p>
+<button>保存设置</button></form></details>
+<details id="scope-access" hidden><summary>空间只读授权</summary>
+<p>不会发送邀请，也不会更改站点访问权限。访客必须已经能登录本站并向你提供本人生成的身份回执。</p>
+<form id="scope-access-grant"><label for="scope-receipt">访客身份回执</label><input id="scope-receipt" name="receipt" type="password" autocomplete="off" maxlength="64" minlength="64" required><button>确认只读授权</button></form>
+<div id="scope-access-grants"></div></details>
+</aside>
+<section aria-label="所选知识库">
+<p id="scope-status" role="status"></p>
+<h2 id="scope-heading">选择知识库</h2><p><a id="scope-material-admin" class="action-link secondary" href="/material-admin" hidden>此库的解析与分块</a></p>
+<p id="scope-hint">先创建一个私有空间，再在里面新建知识库。</p>
+<div id="scope-pane" hidden>
+<section id="scope-index-panel" hidden aria-label="当前库的本机索引">
+  <p id="scope-index-status" role="status"></p>
+  <form id="scope-model-form" hidden>
+    <label>本库向量模型 <select name="model"></select></label>
+    <button type="submit" class="secondary">保存模型设置</button>
+    <p id="scope-index-active-model"></p>
+  </form>
+  <button type="button" id="scope-index-rebuild" class="secondary" disabled>重建此库索引</button>
+</section>
+<form id="scope-search" role="search"><label for="scope-query">查找当前库内的常见问答与消息</label><div class="scope-toolbar"><input type="search" id="scope-query" maxlength="100" name="query" placeholder="关键词"><button>查找</button><button type="button" id="scope-reset" class="secondary">清除</button></div></form>
+<details id="scope-ask-panel"><summary>问当前知识库</summary><form id="scope-ask">
+<label for="scope-ask-question">你的问题</label><input id="scope-ask-question" name="question" maxlength="160" required>
+<label for="scope-ask-keyword">原文关键词（可选）</label><input id="scope-ask-keyword" name="keyword" maxlength="100">
+<button>找答案和原文</button></form><div id="scope-ask-result" role="status"></div></details>
+<div class="scope-actions">
+<details><summary>添加常见问答</summary><form id="scope-add-faq">
+<label for="scope-question">问题</label><input id="scope-question" name="question" maxlength="160" required>
+<label for="scope-answer">答案</label><textarea id="scope-answer" name="answer" maxlength="1600" required></textarea>
+<label for="scope-reference">引用当前库消息（可选）</label><select id="scope-reference" name="source"></select>
+<button>保存问答</button></form></details>
+<details id="scope-add-message-block"><summary>收入一条消息</summary><form id="scope-add-message">
+<p>粘贴一条想保存到当前库的消息。不会自动读取对话记录。</p>
+<label for="scope-message">消息原文</label><textarea id="scope-message" name="text" required maxlength="4000"></textarea><button>保存消息</button></form></details>
+</div>
+<section><h3>常见问答</h3><div id="scope-faqs"></div></section>
+<details id="scope-curation" hidden><summary>整理当前库的原文</summary>
+<p>只读取本库选定原文，不调用模型。Wiki 仅保存为本库草稿；关系仅显示在本库。</p>
+<form id="scope-curation-form">
+<label for="scope-curation-selection">选择原文（最多 8 条）</label><select id="scope-curation-selection" multiple size="5" required></select>
+<label for="scope-curation-kind">类型</label><select id="scope-curation-kind"><option value="wiki">Wiki 草稿</option><option value="graph">知识关系</option></select>
+<label for="scope-curation-title">标题（可留空）</label><input id="scope-curation-title" maxlength="100">
+<label for="scope-curation-focus">原文字面重点（可留空）</label><input id="scope-curation-focus" type="search" maxlength="100">
+<div class="scope-toolbar"><button>预览</button><button type="button" class="secondary" id="scope-curation-load">查看已整理</button></div>
+</form><div id="scope-curation-output"></div></details>
+<section><h3>库内原文</h3><div id="scope-messages"></div></section>
+</div>
+</section></div></main></body></html>

@@ -221,3 +221,17 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local deployment bindings and generated files
+**/.openai/hosting.json
+node_modules/
+.DS_Store
+.env*
+twin-data/
+*.sqlite*
+*.db
+*.db-*
+*.pem
+*.key
+*.tar.gz
+*.tgz

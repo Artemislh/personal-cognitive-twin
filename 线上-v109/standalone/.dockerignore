@@ -1,0 +1,8 @@
+*
+!start.mjs
+!worker.mjs
+!restore.mjs
+!schema.sql
+!Dockerfile
+!hybrid-local.mjs
+!ollama-probe.mjs

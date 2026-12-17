@@ -1,0 +1,34 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>外接工具 · 认知工作台</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/rep-integrations.css">
+<script type="module" src="/rep-integrations.mjs"></script></head>
+<body><main class="integration-page" aria-labelledby="it-title">
+  <a href="/#settings" class="action-link secondary">返回设置</a>
+  <header class="pane-head"><div><h1 id="it-title">外接工具</h1><p>决定哪些能力可以访问外部服务。默认不发送资料库内容。</p></div></header>
+  <section class="card" aria-labelledby="it-search-title">
+    <h2 id="it-search-title">网络搜索</h2>
+    <p id="it-search-status"></p>
+    <form id="it-search-settings"><label><input type="checkbox" id="it-search-enabled">允许我手动发起公开网页搜索</label>
+      <button type="submit" class="secondary">保存搜索设置</button></form>
+    <form id="it-search" hidden>
+      <label for="it-query">公开搜索词</label><input id="it-query" type="search" maxlength="220" required autocomplete="off" placeholder="例如：JDK 官方发布说明">
+      <label><input id="it-search-consent" type="checkbox" required><span id="it-provider-consent">只发送这里的搜索词，不发送对话或资料</span></label>
+      <button type="submit">搜索网页</button>
+    </form><ol id="it-search-results"></ol>
+  </section>
+  <section class="card" aria-labelledby="it-skill-title">
+    <h2 id="it-skill-title">Skill 管理</h2><p>把重复工作保存成步骤清单。站内可展开执行步骤，不运行脚本，不自动联网。</p>
+    <ul id="it-skills"></ul>
+    <form id="it-skill">
+      <label for="it-name">Skill 名称</label><input id="it-name" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="例如：review-evidence" required>
+      <label for="it-description">用途</label><input id="it-description" maxlength="360" required>
+      <label for="it-steps">操作步骤，每行一项</label><textarea id="it-steps" rows="5" required></textarea>
+      <label><input type="checkbox" id="it-active">在站内启用</label>
+      <label><input type="checkbox" id="it-mcp-share" disabled>允许已连接的 MCP 客户端读取此 Skill 的用途和步骤</label>
+      <div class="actions"><button type="submit">保存 Skill</button><button type="button" id="it-clear" class="secondary">清空表单</button></div>
+    </form>
+    <ol id="it-checklist" aria-label="Skill 清单"></ol>
+  </section>
+  <section class="card" aria-labelledby="it-mcp-title"><h2 id="it-mcp-title">MCP</h2>
+    <p id="it-mcp-status"></p><p>MCP 只提供运行状态和你明确授权的 Skill 清单，不读资料库、聊天或画像，不执行 Skill。</p></section>
+  <p id="it-message" role="status" aria-live="polite"></p>
+</main></body></html>

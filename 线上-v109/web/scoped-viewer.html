@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>空间访客 · 认知工作台</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/scoped-knowledge.css">
+<script type="module" src="/scoped-viewer.mjs"></script>
+<body><main class="scope-shell">
+<header><a href="/scoped-knowledge">← 知识空间</a><div><h1>空间访客</h1><p>仅限已能登录本站且获空间所有者授权的访客。</p></div><span class="badge">只读</span></header>
+<p id="viewer-status" role="status"></p>
+<section id="viewer-enroll"><h2>生成身份回执</h2><p>将回执只交给要授权你的空间所有者。15 分钟内有效，仅能用一次。回执不会给你本站访问权限。</p><button id="viewer-issue" type="button">生成我的身份回执</button><p><output id="viewer-receipt"></output></p></section>
+<section id="viewer-work" hidden><h2 id="viewer-name"></h2><p id="viewer-desc"></p>
+<label for="viewer-base">空间知识库</label><select id="viewer-base"></select>
+<form id="viewer-search"><label for="viewer-query">在此库找 FAQ 和消息</label><div class="scope-toolbar"><input type="search" id="viewer-query" maxlength="100"><button>查找</button></div></form>
+<section><h3>常见问答</h3><div id="viewer-faq"></div></section>
+<section><h3>库内原文</h3><div id="viewer-messages"></div></section>
+</section></main></body></html>

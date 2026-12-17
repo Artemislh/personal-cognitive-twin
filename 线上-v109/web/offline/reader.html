@@ -1,0 +1,17 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__SCRIPT_HASH__'; style-src 'sha256-__STYLE_HASH__'; connect-src 'none'; img-src 'none'; worker-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>个人认知数字分身 · 离线备份阅读器</title><style>__STYLE__</style></head>
+<body><main><header><p>个人认知数字分身</p><h1>离线备份阅读器</h1>
+<p>打开这个 HTML 后，选择自己保存的站点备份 JSON。不需要登录，也不联网。它只读备份，不会写回站点或修改文件。</p></header>
+<section><label for="offline-file">选择知识库备份</label><input type="file" id="offline-file" accept=".json,application/json">
+<button id="offline-clear" type="button">清空已读取内容</button><p id="offline-status" role="status">尚未读取备份。</p></section>
+<div id="offline-data" hidden><section><h2>核对聊天档案导入覆盖</h2>
+<p>选原始聊天导出 ZIP 或 conversations JSON（可选多个分卷）。只比较已加载的知识库备份和所选文件，不导入、不上传，也不会访问实时站点。</p>
+<label for="offline-archives">选择聊天导出文件</label><input type="file" id="offline-archives" accept=".zip,.json" multiple>
+<button id="offline-reconcile" type="button">只在本机核对</button><div id="offline-coverage" role="status"></div></section>
+<form id="offline-search"><label for="offline-query">关键词</label><input type="search" id="offline-query" maxlength="100">
+<label for="offline-mode">查看</label><select id="offline-mode"><option value="source">原文</option><option value="graph">关系图</option></select>
+<label><input type="checkbox" id="offline-history">包括历史版本</label><button type="submit">查找</button></form>
+<section id="offline-results"></section><section id="offline-source"></section></div>
+</main><script>__SCRIPT__</script></body></html>

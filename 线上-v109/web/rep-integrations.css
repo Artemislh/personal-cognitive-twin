@@ -1,0 +1,12 @@
+.integration-page{max-width:63rem;margin:2rem auto;padding:0 1rem;color:var(--ink,#272727)}
+.integration-page .card{margin:1rem 0;padding:1.2rem}
+.integration-page .pane-head{margin:1rem 0}
+.integration-page h1,.integration-page h2{margin-block:.4rem .7rem}
+.integration-page p,.integration-page label,.integration-page input,.integration-page textarea,.integration-page button{font-size:1rem}
+.integration-page form:not([hidden]){display:grid;gap:.65rem;max-width:44rem;margin:1rem 0}
+.integration-page input:not([type=checkbox]),.integration-page textarea{min-width:0;width:100%}
+.integration-page label:has(input[type=checkbox]){display:flex;align-items:start;gap:.5rem}
+.integration-page form>button{justify-self:start}
+.integration-page li{margin-block:.8rem;overflow-wrap:anywhere}
+.integration-page li button{margin-inline:.35rem}
+.integration-page #it-message{min-height:1.4rem}

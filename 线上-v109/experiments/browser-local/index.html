@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>浏览器本机模型自检</title>
+<h1>浏览器本机模型自检</h1>
+<p><a href="./cpu.html">打开不需要显卡的 CPU 自检</a></p>
+<p>仅使用内置测试句，不读取知识库或聊天。首次运行要下载约 0.9 GB 的模型文件和运行组件，需要支持 WebGPU 和半精度计算的浏览器。</p>
+<button id="run" type="button">下载并运行自检</button> <button id="stop" type="button" disabled>停止</button>
+<p id="status" role="status">没有开始下载。</p><pre id="output" hidden></pre>
+<script type="module" src="./page.mjs"></script>
+</html>

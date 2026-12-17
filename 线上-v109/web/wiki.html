@@ -1,0 +1,26 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Wiki · 认知工作台</title><link rel="stylesheet" href="/wiki.css"><script type="module" src="/wiki.mjs"></script></head>
+<body><header><a href="/#reference-library">← 资料库</a><span>私人工作区</span></header>
+<main>
+<div id="message" role="status"></div>
+<section id="browser" aria-labelledby="pages-title">
+  <div class="heading"><div><h1 id="pages-title" tabindex="-1">Wiki</h1><p>把原文整理成可追溯的页面。</p></div><div class="row"><a href="/extract">从资料自动整理</a><a class="primary" href="#new">新建草稿</a></div></div>
+  <form id="search" role="search"><label for="query">搜索 Wiki 标题</label><div class="row"><input id="query" type="search" maxlength="100" placeholder="输入标题关键词"><button>搜索</button><button type="button" id="clear-search" hidden>清除</button></div></form>
+  <p id="list-state" role="status"></p><ul id="pages"></ul><button type="button" id="more" hidden>查看更多</button>
+</section>
+<section id="editor" hidden aria-labelledby="new-title">
+  <div class="heading"><div><a href="#" id="cancel">← 返回 Wiki</a><h1 id="new-title" tabindex="-1">新建 Wiki 草稿</h1></div><span class="badge">尚未保存</span></div>
+  <form id="draft"><label for="title">Wiki 标题</label><input id="title" required maxlength="100"></form>
+  <h2>添加原文证据</h2><p>选择来源版本，核对原文后添加行范围。每页最多 8 段，每段最多 8 行。</p>
+  <form id="evidence-search"><label for="source-query">按标题找资料</label><div class="row"><input id="source-query" maxlength="100" type="search"><button>找资料</button></div></form>
+  <p id="source-state" role="status"></p>
+  <form id="source-picker" hidden><label for="sources">来源版本</label><div class="row"><select id="sources" required></select><button type="submit">查看原文</button></div></form>
+  <div id="source-preview" hidden>
+    <p id="preview-label"></p><pre id="source-lines" tabindex="0" aria-label="带行号的资料原文"></pre>
+    <form id="add-evidence"><div><label for="from">起始行</label><input type="number" id="from" required min="1" value="1"></div><div><label for="to">结束行</label><input type="number" id="to" required min="1" value="1"></div><button>添加所选行</button></form>
+  </div>
+  <h2 id="selected-title">已选证据（0/8）</h2><p id="selection-empty">还没有选中证据。</p><ol id="selected"></ol>
+  <div class="form-footer"><label for="link">关联 Wiki（可选）</label><select id="link" form="draft"><option value="">不关联</option></select>
+  <p>保存后仍是草稿。请核对证据，再单独确认。</p><button type="submit" form="draft" class="primary" id="save" disabled>保存草稿</button></div>
+</section>
+<article id="page" hidden aria-labelledby="page-title"></article>
+</main></body></html>

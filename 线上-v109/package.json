@@ -1,0 +1,1 @@
+{"name":"personal-cognitive-twin-private","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","test":"node --test worker/*.test.mjs"},"dependencies":{"@wllama/wllama":"4.0.0","esbuild":"0.25.12","parse5":"8.0.1","pdfjs-dist":"6.5.438","saxes":"6.0.0"}}

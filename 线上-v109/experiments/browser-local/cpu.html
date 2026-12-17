@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>浏览器 CPU 模型自检</title><h1>浏览器 CPU 模型自检</h1>
+<p>不需要显卡。测试会临时下载约 492 MB 的模型，不写入本机模型缓存，仅生成内置测试句，不读取任何个人数据。</p>
+<button id="run" type="button">下载并运行 CPU 自检</button><p><label for="local-weights">或者选择已下载的同一模型（会验证文件）</label> <input id="local-weights" type="file" accept=".gguf,application/octet-stream"> <button id="run-file" type="button" disabled>用选中的文件自检</button></p><p id="status" role="status">没有开始下载。</p><pre id="output" hidden></pre>
+<script type="module" src="./cpu.mjs"></script>
+</html>
