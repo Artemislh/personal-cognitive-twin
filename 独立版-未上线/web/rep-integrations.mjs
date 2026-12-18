@@ -22,12 +22,16 @@ function checkable(items){
  }));
 }
 function fill(){
- const {settings,searchReady,searchProvider,mcpHosted}=state;
+ const {settings,searchReady,searchProvider,mcpHosted,mcpChat}=state;
  it('search-enabled').checked=settings.web;
  it('search').hidden=!settings.web||!searchReady;
  it('search-status').textContent=searchReady?(settings.web?'已启用 · '+searchProvider+(searchProvider==='维基百科'?'（仅百科条目）':''):'可用：'+searchProvider+'。手动开启后可使用。'):'搜索服务未配置。站内资料搜索不受影响。';
  it('provider-consent').textContent='只把搜索词发送给'+(searchProvider??'搜索服务')+'，不发送对话或资料';
- it('mcp-status').textContent=mcpHosted?'通过站点的私有 MCP 应用连接。单独为每个 Skill 选择是否允许读取。':'Linux 独立版不开放 MCP 服务。';
+ it('search-scope').textContent=mcpChat?'允许聊天按需查询公开网页和仓库文档':'允许我手动发起公开网页搜索';
+ it('mcp-share-row').hidden=!mcpHosted;
+ it('mcp-status').textContent=mcpChat?'在聊天说「用 MCP 查 openai/openai-cookbook 文档目录」。DeepWiki 只接收你输入的公开仓库名。':
+   mcpHosted?'通过站点的私有 MCP 应用连接。客户端可读取你授权的 Skill 清单和有限运行状态。':'这个运行环境未启用 MCP。';
+ if(mcpChat)it('skill-use').textContent='在聊天发送 /skill 查看内置 Skill，或发送 /skill 名称 主题。首选本机模型可按你保存的步骤整理本机证据。';
  it('skills').replaceChildren(...settings.skills.map(s=>{
    const li=el('li');li.append(el('strong',s.name),document.createTextNode(' · '+(s.active?'已启用':'停用')+(s.mcp?' · MCP 可读':'')+' · '+s.description));
    const edit=el('button','编辑');edit.type='button';edit.className='secondary';

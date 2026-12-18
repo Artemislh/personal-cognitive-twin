@@ -1,12 +1,13 @@
 const REP_INTEGRATIONS_DEFAULT={v:1,web:false,skills:[]};
 function repSearchProvider(env){
-  if(env.TWIN_OFFLINE===true)return null;
+  if(env.TWIN_OFFLINE===true&&!(env.TWIN_PERSONAL_MODE===true&&env.TWIN_PUBLIC_TOOLS===true))return null;
   return typeof env.TWIN_BRAVE_SEARCH_KEY==='string'&&env.TWIN_BRAVE_SEARCH_KEY.trim().length>=15?'Brave Search':'维基百科';
 }
-async function readRepIntegrations(db,owner){
+async function readRepIntegrations(db,owner,env=null){
   const row=await db.prepare('SELECT rev,title,body,facts FROM note_versions WHERE owner=? AND source_key=? ORDER BY rev DESC LIMIT 1')
     .bind(owner,REP_INTEGRATIONS_KEY).first();
-  if(!row)return {revision:0,settings:REP_INTEGRATIONS_DEFAULT};
+  if(!row)return {revision:0,settings:{...REP_INTEGRATIONS_DEFAULT,
+    web:env?.TWIN_PERSONAL_MODE===true&&env.TWIN_PUBLIC_TOOLS===true}};
   const settings=parseRepIntegrations(row.body);
   if(!settings||row.title!==REP_INTEGRATIONS_TITLE||row.facts!=='[]')fail('外接工具设置记录无效。',409);
   return {revision:row.rev,settings};
@@ -26,7 +27,12 @@ async function updateRepIntegrations(db,owner,previous,settings){
 function repPlain(v,max){return typeof v==='string'?v.replace(/<[^>]{0,500}>/gu,'').replace(/[\p{Cf}\x00-\x1f\x7f]/gu,' ').trim().slice(0,max):'';}
 function repResultURL(raw){
   if(typeof raw!=='string'||raw.length>2000)return null;
-  try{const u=new URL(raw);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null;}catch{return null;}
+  try{
+    const u=new URL(raw),host=u.hostname.replace(/\.$/u,'');
+    return u.protocol==='https:'&&!u.username&&!u.password&&host.includes('.')&&
+      !/(?:^|\.)(?:localhost|local|internal|onion|test|invalid|lan|home)$/iu.test(host)&&
+      !/^[\d.]+$/u.test(host)&&!host.includes(':')?u.href:null;
+  }catch{return null;}
 }
 async function repReadSearchPayload(r){
   if(!r.body||!/^application\/json(?:;|$)/iu.test(r.headers.get('content-type')??''))fail('网页搜索服务响应无效。',502);
@@ -39,11 +45,12 @@ async function repReadSearchPayload(r){
   }catch(e){if(e.status)throw e;fail('网页搜索服务响应无效。',502);}
 }
 async function repWebQuery(env,query){
+  const timeout=env.TWIN_PERSONAL_MODE===true?10_000:4_500;
   if(repSearchProvider(env)==='维基百科'){
     const endpoint=new URL('https://zh.wikipedia.org/w/api.php');
     endpoint.search=new URLSearchParams({action:'query',list:'search',srsearch:query,srlimit:'6',format:'json',formatversion:'2'});
     let resp;
-    try{resp=await fetch(endpoint,{headers:{Accept:'application/json','Api-User-Agent':'PersonalCognitiveTwin/1.0 (manual Wikipedia article search)'},redirect:'error',signal:AbortSignal.timeout(4500)});}
+    try{resp=await fetch(endpoint,{headers:{Accept:'application/json','Api-User-Agent':'PersonalCognitiveTwin/1.0 (manual Wikipedia article search)'},redirect:'error',signal:AbortSignal.timeout(timeout)});}
     catch{fail('维基百科搜索暂时不可用。这不是没有结果。',503);}
     if(!resp.ok)fail('维基百科搜索暂时不可用。这不是没有结果。',resp.status===429?429:502);
     const value=await repReadSearchPayload(resp),rows=value.query?.search;
@@ -55,8 +62,8 @@ async function repWebQuery(env,query){
   }
   const endpoint='https://api.search.brave.com/res/v1/web/search';
   const pending=fetch(endpoint,{method:'POST',headers:{'Accept':'application/json','Content-Type':'application/json',
-    'X-Subscription-Token':env.TWIN_BRAVE_SEARCH_KEY},redirect:'error',signal:AbortSignal.timeout(4500),
-    body:JSON.stringify({q:query,count:6,safesearch:'moderate',result_filter:'web'})});
+    'X-Subscription-Token':env.TWIN_BRAVE_SEARCH_KEY},redirect:'error',signal:AbortSignal.timeout(timeout),
+    body:JSON.stringify({q:query,count:6,safesearch:'moderate',result_filter:['web']})});
   let r;try{r=await pending;}catch{fail('网页搜索暂时不可用。这不是没有结果。',503);}
   if(!r.ok)fail('网页搜索暂时不可用。这不是没有结果。',r.status===429?429:502);
   const data=await repReadSearchPayload(r);
@@ -70,8 +77,10 @@ async function repWebQuery(env,query){
 }
 async function repIntegrationsAPI(request,env,owner){
   if(!env.DB)fail('数据库尚未就绪。',503);
-  const previous=await readRepIntegrations(env.DB,owner), searchProvider=repSearchProvider(env),searchReady=!!searchProvider;
-  if(request.method==='GET'&&!new URL(request.url).search)return json({...previous,searchReady,searchProvider,mcpHosted:env.TWIN_OFFLINE!==true});
+  const previous=await readRepIntegrations(env.DB,owner,env), searchProvider=repSearchProvider(env),searchReady=!!searchProvider;
+  const capabilities={searchReady,searchProvider,mcpHosted:env.TWIN_OFFLINE!==true,
+    mcpChat:env.TWIN_PERSONAL_MODE===true&&env.TWIN_PUBLIC_TOOLS===true};
+  if(request.method==='GET'&&!new URL(request.url).search)return json({...previous,...capabilities});
   if(request.method!=='POST'||new URL(request.url).search)return json({error:'找不到这项内容。'},404);
   const p=await getInput(request);
   if(p.action==='run-skill'){
@@ -97,7 +106,7 @@ async function repIntegrationsAPI(request,env,owner){
   }else if(p.action==='remove-skill'&&Object.keys(p).length===4&&repSkillName(p.name)){
     next.skills=next.skills.filter(x=>x.name!==p.name);
   }else fail('未知的外接工具设置。');
-  return json({...await updateRepIntegrations(env.DB,owner,previous,next),searchReady,searchProvider,mcpHosted:env.TWIN_OFFLINE!==true});
+  return json({...await updateRepIntegrations(env.DB,owner,previous,next),...capabilities});
 }
 const REP_MCP_PROTOCOL='2026-07-28';
 const REP_MCP_TOOLBOX=[

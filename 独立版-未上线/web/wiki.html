@@ -1,9 +1,14 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Wiki · 认知工作台</title><link rel="stylesheet" href="/wiki.css"><script type="module" src="/wiki.mjs"></script></head>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Wiki · 认知工作台</title><link rel="stylesheet" href="/wiki.css"><script type="module" src="/wiki.mjs"></script><script type="module" src="/personal-projects.mjs"></script></head>
 <body><header><a href="/#reference-library">← 资料库</a><span>私人工作区</span></header>
 <main>
 <div id="message" role="status"></div>
 <section id="browser" aria-labelledby="pages-title">
   <div class="heading"><div><h1 id="pages-title" tabindex="-1">Wiki</h1><p>把原文整理成可追溯的页面。</p></div><div class="row"><a href="/extract">从资料自动整理</a><a class="primary" href="#new">新建草稿</a></div></div>
+  <section data-project-view="wiki" hidden aria-labelledby="project-wiki-title">
+    <h2 id="project-wiki-title">自动项目 Wiki</h2>
+    <label for="project-wiki-choice">项目</label><select id="project-wiki-choice"></select>
+    <p data-project-status role="status"></p><div data-project-results></div>
+  </section>
   <form id="search" role="search"><label for="query">搜索 Wiki 标题</label><div class="row"><input id="query" type="search" maxlength="100" placeholder="输入标题关键词"><button>搜索</button><button type="button" id="clear-search" hidden>清除</button></div></form>
   <p id="list-state" role="status"></p><ul id="pages"></ul><button type="button" id="more" hidden>查看更多</button>
 </section>

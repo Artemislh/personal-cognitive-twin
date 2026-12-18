@@ -20,7 +20,9 @@ export async function turnWithLocalReply({id,message,confirmLocal,confirmLocalCo
   if(allow?.allowed!==true||!Number.isSafeInteger(allow.revision)||signal?.aborted)return fallback('paused');
   const refs=confirmLocalContext===true&&Array.isArray(allow.references)?allow.references.slice(0,3):[];
   const referenceIdentity=r=>[r.number,r.source,r.line,r.kind,r.state,r.text,r.attachmentOmitted===true,r.match];
-  const prior=confirmLocalHistory===true?safeLocalHistory(previousTurns):[];
+  const contextHistory=Array.isArray(allow.history)?allow.history:[];
+  const prior=contextHistory.length?safeLocalHistory(contextHistory):
+    confirmLocalHistory===true?safeLocalHistory(previousTurns):[];
   const quote=confirmLocalContext!==true?selectedTrialQuote(message,prior):null;
   if(quote){
     try{
@@ -60,6 +62,7 @@ export async function turnWithLocalReply({id,message,confirmLocal,confirmLocalCo
       const latest=Array.isArray(now.references)?now.references.slice(0,3):[];
       if(JSON.stringify(latest.map(referenceIdentity))!==JSON.stringify(refs.map(referenceIdentity)))return fallback('evidence-changed');
       if(!refs.length&&now.general!==true)return fallback('evidence-changed');
+      if(JSON.stringify(now.history??[])!==JSON.stringify(contextHistory))return fallback('evidence-changed');
     }
   }catch{return fallback('policy-unavailable');}
   const numbers=[...answer.matchAll(/\[来源\s*(\d{1,14})\]/gu)].map(m=>Number(m[1]));

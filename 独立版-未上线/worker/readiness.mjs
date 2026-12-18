@@ -35,7 +35,7 @@ async function workflowReadiness(env,owner,p){
     }else if(r.source_key.startsWith('document-')){
       coverage.documentParts++;
       if(/^\[PDF 第 \d+ 页\]/u.test(r.title))coverage.pdfTextParts++;
-      if(/^\[OCR 待核对 · 第 \d+ 页\]/u.test(r.title))coverage.ocrParts++;
+      if(/^\[(?:OCR 待核对 · 第 \d+ 页\]|本机 OCR · )/u.test(r.title))coverage.ocrParts++;
     }else coverage.manualNotes++;
   }
   coverage.identifiedArchiveChats=archives.size;

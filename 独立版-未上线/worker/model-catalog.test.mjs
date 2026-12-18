@@ -39,12 +39,19 @@ test('model catalog: private, revision-guarded, typed selections and synthetic l
 
 test('Ollama probe contract: only bounded synthetic POST reaches fixed loopback endpoint',async t=>{
   const {createServer}=await import('node:http');
-  const {probeLocalOllama}=await import('../standalone/ollama-probe.mjs');
+  const {probeLocalOllama,createOllamaRuntime}=await import('../standalone/ollama-probe.mjs');
   const seen=[];
   const server=createServer(async(req,res)=>{
     let body='';for await(const part of req)body+=part;
-    seen.push({path:req.url,method:req.method,body:JSON.parse(body)});
-    if(req.url==='/api/embed')res.end(JSON.stringify({embeddings:[[0.5,0.8]]}));
+    seen.push({path:req.url,method:req.method,body:body?JSON.parse(body):null});
+    if(req.url==='/api/tags')res.end(JSON.stringify({models:[
+      {name:'sample-model',digest:'a'.repeat(64),size:1024,details:{format:'gguf'}},
+      {name:'sample-cloud',digest:'b'.repeat(64),size:1024,details:{format:'gguf'}},
+      {name:'remote-proxy',digest:'c'.repeat(64),size:1024,remote_host:'https://fixture.invalid',details:{format:'gguf'}}
+    ]}));
+    else if(req.url==='/api/embed')res.end(JSON.stringify({embeddings:[[0.5,0.8]]}));
+    else if(req.url==='/api/chat'&&JSON.parse(body).model==='sample-model'&&JSON.parse(body).messages[0].role==='system')
+      res.end(JSON.stringify({done:true,message:{content:'测试答复'}}));
     else {res.writeHead(302,{location:'http://127.0.0.1:11434/forbidden'});res.end();}
   });
   try{
@@ -56,5 +63,12 @@ test('Ollama probe contract: only bounded synthetic POST reaches fixed loopback 
     assert.equal(await probeLocalOllama('vision','sample-model'),false);
     assert.deepEqual(seen.map(v=>v.path),['/api/embed','/api/chat']);
     assert.equal(seen[0].body.input,'synthetic connection test');
+    const runtime=createOllamaRuntime();
+    const [entry]=await runtime.list();
+    assert.deepEqual(await runtime.list(),[{model:'sample-model',digest:'a'.repeat(64)}]);
+    await assert.rejects(runtime.embed('sample-cloud','b'.repeat(64),['不应发送']));
+    assert.equal(await runtime.chat(entry.model,entry.digest,[{role:'system',content:'固定测试'}]),'测试答复');
+    assert.deepEqual(await runtime.embed(entry.model,entry.digest,['固定测试']),[[0.5,0.8]]);
+    assert.deepEqual(seen.slice(2).map(item=>item.path),['/api/tags','/api/chat','/api/embed']);
   }finally{await new Promise(r=>server.close(r));}
 });

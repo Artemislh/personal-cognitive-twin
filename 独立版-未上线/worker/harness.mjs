@@ -234,8 +234,8 @@ async function attributedTitleLine(db,owner,id,title){
   return {id:row.id,title:row.title,sourceVersion:row.rev,recordedAt:row.created_at,
     author:row.source_key.startsWith('document-')?'document':'note',via:'exact-title',...candidates[0]};
 }
-async function harness(db,owner,path,p){
-  if(path==='/api/twin/ask')return workbenchEvidence(db,owner,p);
+async function harness(db,owner,path,p,personalMode=false){
+  if(path==='/api/twin/ask')return workbenchEvidence(db,owner,p,{activeFiles:personalMode});
   if(path==='/api/twin/timeline')return cognitiveTimeline(db,owner,p);
   if(path==='/api/twin/history')return {entries:await memoryRows(db,owner,60,p.topic?ledgerKey(MEM,picker(p.topic,55)):null)};
   if(path==='/api/twin/changes')return dialogueChanges(db,owner);
@@ -386,7 +386,7 @@ const chatIT=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 function splitTurn(row){
   return decodeDialogue(row.body,row.rev,row.original_body)??{user:'',reply:''};
 }
-async function chatTail(db,owner){
+async function chatTail(db,owner,personalMode=false){
   const rows=(await db.prepare(`SELECT v.id,v.body,v.rev,v.created_at,o.body AS original_body,c.body AS citations,d.body AS draft FROM note_versions v
     JOIN note_versions o ON o.owner=v.owner AND o.source_key=v.source_key AND o.rev=1
     LEFT JOIN note_versions c ON c.owner=v.owner AND c.source_key=?||v.id AND c.rev=1
@@ -395,13 +395,21 @@ async function chatTail(db,owner){
     AND v.rev=(SELECT MAX(z.rev) FROM note_versions z WHERE z.owner=v.owner AND z.source_key=v.source_key)
     ORDER BY v.id DESC LIMIT 20`).bind(CLOUD_CITE,WEEKEND_DRAFT,owner,CHAT).all()).results;
   const gap=fallbackReply({memories:[],evidence:[]});
+  const ids=rows.map(row=>row.id);
+  const [outputs,tools]=personalMode?await Promise.all([readPersonalOutputs(db,owner,ids),readChatToolTurns(db,owner,ids)]):[];
   return (await maskUnavailableDialogueCitations(db,owner,rows)).reverse().map(r=>{
     const parts=splitTurn(r);
     const template=fallbackCitationLines(parts.reply);
     const pinned=template?.archiveTitle&&template.ids[0]?{source:template.ids[0],line:template.line}:null;
     const answerPins=(template?.archiveAnswer||template?.archiveHybrid)?template.ids.flatMap((source,i)=>source?[{source,line:template.lines[i]}]:[]):[];
     const personalPins=template?.personal?template.ids.flatMap((source,i)=>source?[{source,line:template.lines[i]}]:[]):[];
-    return {id:r.id,at:r.created_at,...parts,...(pinned?{archiveTitleCitation:pinned}:{}),...(answerPins.length?(template.archiveHybrid?{archiveHybridCitations:answerPins}:{archiveAnswerCitations:answerPins}):{}),...(personalPins.length?{personalCitations:personalPins}:{}),...(r.rev===1?{pending:true}:{}),...(parts.reply===gap?{reviewAvailable:true}:{}),...(r.citations?{citationMap:JSON.parse(r.citations).refs}:{}),...(r.draft?{draft:JSON.parse(r.draft).draft}:{})};
+    const project=personalPins.length&&template.project;
+    const correction=personalMode&&r.id===ids[0]&&project&&projectCorrectionPrompt(template);
+    const generated=outputs?.get(r.id);
+    const report=template?.historical!==undefined&&!generated?{
+      header:template.header,comparison:template.comparison,rows:template.parts.map((text,i)=>({text,source:template.ids[i],line:template.lines[i]}))
+    }:null;
+    return {id:r.id,at:r.created_at,...parts,...(pinned?{archiveTitleCitation:pinned}:{}),...(answerPins.length?(template.archiveHybrid?{archiveHybridCitations:answerPins}:{archiveAnswerCitations:answerPins}):{}),...(personalPins.length?{personalCitations:personalPins}:{}),...(project?{project}:{}),...(correction?{correction}:{}),...(report?{report}:{}),...(r.rev===1?{pending:true}:{}),...(parts.reply===gap&&!generated?{reviewAvailable:true}:{}),...(r.citations?{citationMap:JSON.parse(r.citations).refs}:{}),...(r.draft?{draft:JSON.parse(r.draft).draft}:{}),...generated,...tools?.get(r.id)};
   });
 }
 async function dialogueCopySpans(db,owner,before){
@@ -423,8 +431,8 @@ async function localDialoguePermit(db,owner,p,personalMode=false){
   if(!Number.isFinite(age)||age<0||age>10*60*1000)return {...base,references:[]};
   const question=splitTurn(row).user;
   const excluded=await rejectedSources(db,owner,question);
-  const recalled=personalMode?await recallPersonalFacts(db,owner,question,row.id,excluded):null;
-  const found=recalled??await dialogueEvidence(db,owner,question,excluded,true);
+  const personal=personalMode?await personalDialogueSearch(db,owner,question,row.id,excluded):null;
+  const found=personalMode?personal?.found??{memories:[],evidence:[]}:await dialogueEvidence(db,owner,question,excluded,true);
   const now=await governance(db,owner);
   if(!now.enabled||now.revision!==policy.revision)return {allowed:false,revision:now.revision};
   const references=[],seen=new Set();
@@ -438,8 +446,8 @@ async function localDialoguePermit(db,owner,p,personalMode=false){
   for(const e of found.evidence)push({source:e.id,line:e.line,kind:e.author,text:e.excerpt.slice(0,155),
     ...(e.via==='exact-title'?{match:e.via}:{}),
     ...(e.attachmentCoverage==='omitted'?{attachmentOmitted:true}:{})});
-  const general=personalMode&&!references.length&&!/过敏|(?:我|我们)(?:之前|以前|从前|上次|曾经)|你(?:还)?记得|我(?:的|现在|目前)(?:生日|地址|计划|工作|偏好|喜好|用的|住)|回顾.*(?:之前|原话|聊天)/u.test(question);
-  return {...base,references,...(general?{general:true}:{})};
+  const general=personalMode&&!references.length&&allowsGeneralPersonalAnswer(question);
+  return {...base,references,...(personal?.history.length?{history:personal.history.slice().reverse()}:{}),...(general?{general:true}:{})};
 }
 
 // Explicitly reveal one current per-turn source line; never expose siblings,
@@ -666,7 +674,17 @@ async function agentChat(env,owner,path,p,recoverOriginalId=null){
   const settings=await readModelControl(db,owner);
   const cloud=settings.allowCloud?cloudDialogueConfig(env):{status:'owner-disabled'};
   const privateHybrid=personalMode?null:hostedHybrid(env,owner);
-  if(path==='/api/agent/state')return {turns:await chatTail(db,owner),modelReady:!personalMode&&permit.profile&&!!cloud.model,cloudStatus:cloud.status,profileEnabled:permit.profile,offline:env.TWIN_OFFLINE===true,...(personalMode?{personalMode}:{}),hybridStatus:env.TWIN_LOCAL_HYBRID?.status()??privateHybrid?.status()??'disabled'};
+  const models=personalMode&&permit.profile?await selectedPersonalModels(env,owner):null;
+  if(path==='/api/agent/state'){
+    const personalRuntime=models?{dialogue:models.dialogue?{model:models.dialogue.model,provider:models.dialogue.provider}:null,
+      selectedDialogue:!!models.selected.dialogue,
+      vector:await personalVectorStatus(db,owner,models)}:null;
+    return {turns:await chatTail(db,owner,personalMode),
+      modelReady:permit.profile&&(personalMode?models?.dialogue?.provider==='hosted'&&settings.allowCloud:!!cloud.model),
+      cloudStatus:personalMode&&personalRuntime?.dialogue?.provider==='hosted'?(settings.allowCloud?'configured-not-verified':'owner-disabled'):cloud.status,
+      profileEnabled:permit.profile,offline:env.TWIN_OFFLINE===true,...(personalMode?{personalMode,personalRuntime}:{}),
+      hybridStatus:env.TWIN_LOCAL_HYBRID?.status()??privateHybrid?.status()??'disabled'};
+  }
   if(typeof p.id!=='string'||!chatIT.test(p.id))fail('无效的对话编号。');
   if(typeof p.message!=='string'||p.message.length>1800||!p.message.trim())fail('请输入 1 至 1,800 字。');
   const key=CHAT+p.id.toLowerCase(), userRecord=DIALOGUE_USER_HEADER+p.message;
@@ -675,9 +693,11 @@ async function agentChat(env,owner,path,p,recoverOriginalId=null){
     WHERE v.owner=? AND v.source_key=? ORDER BY v.rev DESC LIMIT 1`).bind(owner,key).first();
   const initial=await latest();
   if(recoverOriginalId!==null&&initial?.original_id!==recoverOriginalId)fail('原话已删除或变化。',404);
-  const explicitScope=permit.profile&&!permit.model&&explicitTitleCorrection(p.message);
-  const archiveQuestion=permit.profile&&!permit.model&&!explicitScope?archiveLocationQuestion(p.message):null;
-  const archiveIntent=permit.profile&&!explicitScope&&!archiveQuestion?archiveTitleIntent(p.message):null;
+  const chatIntent=personalMode&&permit.profile?parseChatToolIntent(p.message):null;
+  const topic=prepareChatTopic(chatIntent,p.message);
+  const explicitScope=permit.profile&&!permit.model&&!chatIntent&&explicitTitleCorrection(p.message);
+  const archiveQuestion=permit.profile&&!permit.model&&!explicitScope&&!chatIntent?archiveLocationQuestion(p.message):null;
+  const archiveIntent=permit.profile&&!explicitScope&&!archiveQuestion&&!chatIntent?archiveTitleIntent(p.message):null;
   const archiveMatch=archiveIntent&&(!permit.model||archiveIntent.explicit)?await archiveTitleGroups(db,owner,archiveIntent):null;
   const isArchiveTitle=!!archiveMatch&&(archiveIntent.explicit||archiveMatch.limited||archiveMatch.groups.length>0);
   const archiveChoices=isArchiveTitle&&!archiveMatch.limited&&archiveMatch.groups.length>=2&&archiveMatch.groups.length<=4?
@@ -696,10 +716,12 @@ async function agentChat(env,owner,path,p,recoverOriginalId=null){
   if(initial&&splitTurn(initial).reply){
     const [visible]=await maskUnavailableDialogueCitations(db,owner,[initial]);
     const reply=splitTurn(visible).reply,clarification=permit.profile?savedClarificationKind(p.message,reply):null;
+    const generated=personalMode?(await readPersonalOutputs(db,owner,[initial.id])).get(initial.id):null;
+    const tools=personalMode?(await readChatToolTurns(db,owner,[initial.id])).get(initial.id):null;
     return {id:initial.id,reply,duplicate:true,choices:personalMode||clarification?0:(await proposedChoices()).length,
       ...(personalMode&&isPersonalMemoryReply(reply)?{personalMemory:true}:{}),...(clarification?{clarification}:{}),
       ...(archiveChoices&&reply===archiveTitleChoiceReply&&Date.now()-Date.parse(initial.created_at??0)<=scopeWindowMs?{
-        scopeOptions:{stamp:await archiveTitleStamp(initial.id,permit.policyRevision,archiveChoices),titles:archiveChoices.map(x=>x.label),archiveTitle:true}}:{})};
+        scopeOptions:{stamp:await archiveTitleStamp(initial.id,permit.policyRevision,archiveChoices),titles:archiveChoices.map(x=>x.label),archiveTitle:true}}:{}),...generated,...tools};
   }
   let originalId=initial?.id;
   if(!initial){
@@ -711,32 +733,60 @@ async function agentChat(env,owner,path,p,recoverOriginalId=null){
     originalId=won.id;
   }
   let automatic=null;
+  let chatSkill=chatIntent?.skill?await getChatSkill(env,owner,chatIntent):null;
+  const skillPrompt=replyForSkill(chatSkill);
   if(personalMode&&permit.profile){
     env.TWIN_WAKE_PERSONAL_MEMORY?.();
-    if(!explicitScope&&!isArchiveTitle&&!archiveQuestion){
-      try{automatic=await personalDialogue(env,owner,p.message,originalId,permit.policyRevision);}
-      catch{await tally(db,owner,'system.error');}
+    env.TWIN_WAKE_PERSONAL_VECTOR?.();
+    if(!explicitScope&&!isArchiveTitle&&!archiveQuestion&&!skillPrompt){
+      try{automatic=await personalDialogue(env,owner,topic,originalId,permit.policyRevision,!chatIntent&&!initial);}
+      catch{
+        await tally(db,owner,'system.error');
+        automatic={found:{known:false,memories:[],evidence:[],scopeReply:'原话已保存，暂时无法核对本机资料。'}};
+      }
     }
   }
   const paired=!personalMode&&permit.profile&&!permit.model&&!explicitScope&&!isArchiveTitle&&!archiveQuestion&&recoverOriginalId===null?await boundedClarification(db,owner,originalId,p.message):null;
   const proposals=paired?[]:await proposedChoices(originalId);
   const query=p.message.trim().slice(0,100);
-  let result=automatic??(isArchiveTitle?archiveResult():archiveQuestion?await archiveAnswerEvidence(db,owner,archiveQuestion,await rejectedSources(db,owner,p.message)):permit.profile&&!paired?await dialogueEvidence(db,owner,p.message,await rejectedSources(db,owner,p.message),!permit.model):{known:false,memories:[],evidence:[]});
+  let result=automatic?.found??(isArchiveTitle?archiveResult():archiveQuestion?await archiveAnswerEvidence(db,owner,archiveQuestion,await rejectedSources(db,owner,p.message)):
+    permit.profile&&!paired&&(!personalMode||explicitScope)?await dialogueEvidence(db,owner,p.message,await rejectedSources(db,owner,p.message),!permit.model):{known:false,memories:[],evidence:[]});
+  const project=automatic?.project;
+  if(automatic&&!result.scopeReply&&!result.propertyMatch&&(!result.known||result.header===PERSONAL_ORIGINALS)&&models?.embedding&&!automatic.receipt&&
+    (!project||project.scope&&!project.overview&&!project.capture)){
+    const semantic=await personalVectorEvidence(env,owner,models,project?.query||topic,originalId,automatic.excluded,project?.scope).catch(()=>null);
+    if(semantic)result={...mergePersonalEvidence(result,semantic),...(project?{project:project.name}:{})};
+  }
+  if(skillPrompt)result.scopeReply=skillPrompt;
+  if(chatSkill?.name==='project-brief'&&!skillPrompt&&!project){
+    result={known:false,memories:[],evidence:[],scopeReply:'我还没找到这个项目的资料。可以给出项目名，或直接导入相关文件。'};
+  }
+  if(project&&!result.known&&!result.scopeReply){
+    result.scopeReply=project.ambiguous?'这条提到了多个项目。你想先查哪个项目？':project.corrected?
+      '已记下「'+project.name.label+'」项目的更正。后续问答、Wiki 和图谱会采用这条原话。':project.capture?
+      '已记录「'+project.name.label+'」项目的原话。':
+      '我暂时没在「'+project.name.label+'」项目里找到能回答这句话的原文。';
+  }
   const activeHybrid=env.TWIN_OFFLINE===true?env.TWIN_LOCAL_HYBRID:
     p.usePrivateHybrid===true&&recoverOriginalId===null?privateHybrid:null;
-  const hybridEligible=permit.profile&&!automatic&&!permit.model&&!explicitScope&&!isArchiveTitle&&!paired&&activeHybrid&&hybridArchiveQuery(p.message);
-  let retrievalStatus;
+  const hybridEligible=permit.profile&&!chatIntent&&!project&&!automatic?.found&&(!automatic?.receipt||automatic.hasQuestion)&&!permit.model&&!explicitScope&&!isArchiveTitle&&!paired&&activeHybrid&&hybridArchiveQuery(p.message);
+  let retrievalStatus=result.header===PERSONAL_VECTOR_HEADER?'semantic':result.header===PERSONAL_MIXED_HEADER?'mixed':undefined;
   if(hybridEligible){
     const mixed=await archiveHybridEvidence(db,owner,activeHybrid,p.message,archiveQuestion,await rejectedSources(db,owner,p.message),privateHybrid?async()=>{
       const current=await governance(db,owner);return current.enabled&&current.revision===permit.policyRevision;
-    }:null);
+    }:null,personalMode?item=>item.author!=='user'||!personalSentences(item.text).some(text=>personalStatement(text)):null);
     retrievalStatus=mixed?'hybrid':'basic-fallback';
     if(mixed?.known&&!result.memories.length&&!(archiveQuestion&&result.known))result=mixed;
   }
-  if(permit.profile&&!paired&&!explicitScope&&!isArchiveTitle&&!result.known&&!/^我/u.test(query))await consultGovernor(db,owner,'dialogue','evidence_gap');
+  const indexPending=automatic&&automatic.excluded&&!project?.capture&&!project?.ambiguous&&!result.known&&!automatic.receipt&&models?.embedding&&
+    ['building','switching','updating'].includes(await personalVectorStatus(db,owner,models,originalId));
+  if(indexPending)retrievalStatus='index-pending';
+  const lookup=personalMode&&permit.profile&&!explicitScope&&!isArchiveTitle&&!archiveQuestion?
+    await prepareChatLookup(env,owner,p.message,chatIntent,result,automatic,indexPending,!!initial):null;
+  if(permit.profile&&!paired&&!explicitScope&&!isArchiveTitle&&!result.known&&!automatic?.receipt&&!/^我/u.test(query))await consultGovernor(db,owner,'dialogue','evidence_gap');
   const scopeRows=explicitScope?.pick?await resolveScopeChoices(db,owner,p.message):null;
   let reply=scopeRows?scopeChoiceReply:paired?.reply,citations=[],cloudIssue,cloudSnapshot='[]',mode=permit.profile?'evidence':'paused';
-  if(permit.model&&!isArchiveTitle){
+  if(permit.model&&!isArchiveTitle&&project?.report!=='version'){
     if(initial)cloudIssue='retry-evidence-only';
     else if(!cloud.model)cloudIssue=cloud.status;
     else{
@@ -778,9 +828,28 @@ async function agentChat(env,owner,path,p,recoverOriginalId=null){
     citations=[];cloudSnapshot='[]';mode=latestPolicy.enabled?'evidence':'paused';
     reply=latestPolicy.enabled?'分身权限刚变化。原话已保存，请重新确认本次使用范围。':PAUSE_REPLY;
   }else{
-    reply=reply||fallbackReply(result);
+    if(env.TWIN_FILE_LINKS&&permit.profile){
+      for(const proof of result.evidence){
+        if(proof.attachmentCoverage==='omitted'&&env.TWIN_FILE_LINKS.covered(proof.id,proof.line))
+          proof.attachmentCoverage='linked';
+      }
+    }
+    if(result.personal&&env.TWIN_ORIGINAL_FILES?.location&&result.report!=='version'){
+      for(const proof of result.evidence){
+        const loc=env.TWIN_ORIGINAL_FILES.location(owner,proof.id,proof.line);
+        if(!loc)continue;
+        Object.assign(proof,loc);
+        if(loc.visual||loc.cell||!result.report)proof.excerpt+='（'+(loc.visual?.label??(loc.cell?loc.sheet+'!'+loc.cell:'第 '+loc.page+' 页'))+'）';
+      }
+    }
+    if(result.personal)reply=personalEvidenceReply(result,automatic?.receipt);
+    else if(automatic?.receipt&&!automatic.hasQuestion)reply=automatic.receipt;
+    else if(automatic?.receipt&&!result.known)reply=automatic.receipt+' 这次的问题还没找到可核对的资料。';
+    else if(indexPending)reply='原话已保存。资料的语义索引还在更新，目前暂未找到可核对的原文。';
+    else reply=reply||fallbackReply(result);
     if(result.hybrid)cloudSnapshot=JSON.stringify(result.evidence.map(r=>({source:r.id,version:r.sourceVersion})));
   }
+  const proofRule=personalMode?(['version','history','links'].includes(result.report)?projectHistorySQL:personalVectorSourceSQL):personalProofSourceSQL;
   const personalPins=!switched&&result.personal?result.evidence.map(x=>x.id):[];
   const full=userRecord+DIALOGUE_REPLY_HEADER+reply;
   const d=await hash(JSON.stringify(['分身对话',full,[]]));
@@ -790,9 +859,9 @@ async function agentChat(env,owner,path,p,recoverOriginalId=null){
     AND (?=0 OR COALESCE((SELECT MAX(rev) FROM note_versions WHERE owner=? AND source_key=?),0)=?)
     AND ${cloudRefsMatchSQL}
     AND NOT EXISTS (SELECT 1 FROM json_each(?) p WHERE NOT EXISTS
-      (SELECT 1 FROM note_versions n WHERE n.owner=? AND n.id=p.value AND n.rev=1 AND n.source_key GLOB '~dialogue-*'))
+      (SELECT 1 FROM note_versions n WHERE n.owner=? AND n.id=p.value AND ${proofRule}))
     ON CONFLICT(owner,source_key,rev) DO NOTHING RETURNING id`)
-    .bind(owner,key,'分身对话',full,'[]',d,new Date().toISOString(),owner,key,originalId,(mode==='model'||(paired||explicitScope||isArchiveTitle||archiveQuestion||result.hybrid||result.personal)&&!switched)?1:0,owner,GOVERNANCE_KEY,permit.policyRevision,mode==='model'?1:0,owner,MODEL_CONTROL_KEY,settings.revision,cloudSnapshot,owner,JSON.stringify(personalPins),owner).first();
+    .bind(owner,key,'分身对话',full,'[]',d,new Date().toISOString(),owner,key,originalId,(mode==='model'||(paired||explicitScope||isArchiveTitle||archiveQuestion||result.hybrid||result.personal||automatic?.receipt)&&!switched)?1:0,owner,GOVERNANCE_KEY,permit.policyRevision,mode==='model'?1:0,owner,MODEL_CONTROL_KEY,settings.revision,cloudSnapshot,owner,JSON.stringify(personalPins),owner).first();
   if(!completed){
     const other=await latest();if(!other)fail('原始对话已删除。',409);
     const [visible]=await maskUnavailableDialogueCitations(db,owner,[other]);
@@ -816,9 +885,18 @@ async function agentChat(env,owner,path,p,recoverOriginalId=null){
     catch{await tally(db,owner,'system.error');} // Raw and reply are already durable; manual indexing can recover.
   }
   const [visible]=await maskUnavailableDialogueCitations(db,owner,[{id:completed.id,rev:2,body:full,original_body:userRecord}]);
-  return {id:completed.id,reply:splitTurn(visible).reply,mode,choices:switched||personalMode?0:proposals.length,
-    ...(!switched&&result.personal?{personalMemory:true}:{}),
+  const localSkill=chatSkill?.status==='checklist'&&models?.dialogue?.provider==='ollama'?chatSkill:null;
+  const answer=!initial&&!switched&&!indexPending&&personalMode&&!lookup&&!chatIntent?.kind&&
+    (!chatSkill||localSkill)&&!explicitScope&&!isArchiveTitle&&!archiveQuestion?
+    await generatePersonalAnswer(env,owner,models,settings,permit,{...p,message:topic},automatic,result,reply,localSkill):null;
+  const generated=answer?.entry?await savePersonalAnswer(db,owner,completed.id,answer).catch(()=>null):null;
+  if(chatSkill&&generated)chatSkill={...chatSkill,status:'applied'};
+  if(chatSkill?.status==='applied'&&!generated&&!result.known)chatSkill={...chatSkill,status:'no-evidence'};
+  const tools=!switched&&(chatSkill||lookup)?await recordChatTools(env,owner,completed.id,chatSkill,lookup,permit.policyRevision):null;
+  return {id:completed.id,reply:splitTurn(visible).reply,mode:generated?'model':mode,choices:switched||personalMode?0:proposals.length,
+    ...(!switched&&personalMode&&isPersonalMemoryReply(reply)?{personalMemory:true}:{}),
     ...(!switched&&!archiveChanged&&archiveChoices?{scopeOptions:{stamp:await archiveTitleStamp(completed.id,permit.policyRevision,archiveChoices),titles:archiveChoices.map(r=>r.label),archiveTitle:true}}:
       !switched&&scopeRows?{scopeOptions:{stamp:await scopeStamp(completed.id,permit.policyRevision,scopeRows),titles:scopeRows.map(r=>r.title)}}:{}),
-    sources:switched?[]:result.evidence.map(x=>({id:x.id,line:x.line,title:x.title})),...(!switched&&retrievalStatus?{retrievalStatus}:{}),...(cloudIssue?{cloudIssue}:{}),...(!switched&&paired?{clarification:paired.kind}:{})};
+    sources:switched?[]:result.evidence.map(x=>({id:x.id,line:x.line,title:x.title,...(x.visual?{visual:x.visual}:{}),...(x.cell?{sheet:x.sheet,cell:x.cell}:{}),...(x.page?{page:x.page}:{})})),...(!switched&&result.project?{project:result.project}:{}),...(!switched&&retrievalStatus?{retrievalStatus}:{}),...(cloudIssue?{cloudIssue}:{}),...(!switched&&paired?{clarification:paired.kind}:{}),
+    ...(answer?.issue?{personalModelIssue:answer.issue}:{}),...generated,...tools};
 }

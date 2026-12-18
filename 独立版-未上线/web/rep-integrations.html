@@ -7,7 +7,7 @@
   <section class="card" aria-labelledby="it-search-title">
     <h2 id="it-search-title">网络搜索</h2>
     <p id="it-search-status"></p>
-    <form id="it-search-settings"><label><input type="checkbox" id="it-search-enabled">允许我手动发起公开网页搜索</label>
+    <form id="it-search-settings"><label><input type="checkbox" id="it-search-enabled"><span id="it-search-scope">允许我手动发起公开网页搜索</span></label>
       <button type="submit" class="secondary">保存搜索设置</button></form>
     <form id="it-search" hidden>
       <label for="it-query">公开搜索词</label><input id="it-query" type="search" maxlength="220" required autocomplete="off" placeholder="例如：JDK 官方发布说明">
@@ -16,19 +16,19 @@
     </form><ol id="it-search-results"></ol>
   </section>
   <section class="card" aria-labelledby="it-skill-title">
-    <h2 id="it-skill-title">Skill 管理</h2><p>把重复工作保存成步骤清单。站内可展开执行步骤，不运行脚本，不自动联网。</p>
+    <h2 id="it-skill-title">Skill 管理</h2><p id="it-skill-use">把重复工作保存成步骤清单，在站内打开核对。</p>
     <ul id="it-skills"></ul>
     <form id="it-skill">
       <label for="it-name">Skill 名称</label><input id="it-name" maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="例如：review-evidence" required>
       <label for="it-description">用途</label><input id="it-description" maxlength="360" required>
       <label for="it-steps">操作步骤，每行一项</label><textarea id="it-steps" rows="5" required></textarea>
       <label><input type="checkbox" id="it-active">在站内启用</label>
-      <label><input type="checkbox" id="it-mcp-share" disabled>允许已连接的 MCP 客户端读取此 Skill 的用途和步骤</label>
+      <label id="it-mcp-share-row"><input type="checkbox" id="it-mcp-share" disabled>允许已连接的 MCP 客户端读取此 Skill 的用途和步骤</label>
       <div class="actions"><button type="submit">保存 Skill</button><button type="button" id="it-clear" class="secondary">清空表单</button></div>
     </form>
     <ol id="it-checklist" aria-label="Skill 清单"></ol>
   </section>
   <section class="card" aria-labelledby="it-mcp-title"><h2 id="it-mcp-title">MCP</h2>
-    <p id="it-mcp-status"></p><p>MCP 只提供运行状态和你明确授权的 Skill 清单，不读资料库、聊天或画像，不执行 Skill。</p></section>
+    <p id="it-mcp-status"></p></section>
   <p id="it-message" role="status" aria-live="polite"></p>
 </main></body></html>

@@ -16,32 +16,40 @@ if(modelPanel){
   async function run(job){if(busy)return;busy=true;try{await job();}catch(e){status.textContent=e.message;}finally{busy=false;}}
   function paint(){
     form.replaceChildren();
-    for(const [key,label] of Object.entries(labels)){
+    if(state.personal){
+      info.textContent='对话模型保存后生效。选择向量模型后，系统自动为现有资料构建索引。';
+      if(state.entries.some(e=>e.provider==='hosted'))document.body.dataset.cloudAvailable='true';
+    }
+    for(const [key,label] of Object.entries(labels).filter(([key])=>!state.personal||['dialogue','embedding'].includes(key))){
       const row=make('p'),field=make('label',label+' '),select=make('select');select.name=key;
-      const empty=make('option',state.selected[key]&&!state.entries.some(e=>e.id===state.selected[key])?'原选项不可用':'不指定');empty.value='';select.append(empty);
+      const empty=make('option',state.selected[key]&&!state.entries.some(e=>e.id===state.selected[key])?'原选项不可用':
+        state.personal?(key==='embedding'?'仅用文字检索':'仅用证据问答'):'不指定');empty.value='';select.append(empty);
       for(const e of state.entries.filter(m=>m.type===key)){
         const option=make('option',e.model+' · '+(readiness[e.status]??'未知'));option.value=e.id;option.selected=state.selected[key]===e.id;select.append(option);
       }
       field.append(select);row.append(field);
-      const probe=make('button','测试本机连接');probe.type='button';
-      const sync=()=>{probe.hidden=!state.entries.some(e=>e.id===select.value&&e.status==='local-unverified');};
+      const probe=make('button','测试连接');probe.type='button';
+      const sync=()=>{probe.hidden=!state.entries.some(e=>e.id===select.value&&
+        (e.status==='local-unverified'||state.personal&&e.provider==='hosted'));};
       select.addEventListener('change',sync);sync();
       probe.addEventListener('click',()=>void run(async()=>{
-        if(!window.confirm('只向本机 Ollama 发送固定测试文本，不读取资料。继续？'))return;
+        const selected=state.entries.find(e=>e.id===select.value),target=selected?.provider==='hosted'?'云端模型':'本机 Ollama';
+        if(!window.confirm('只向'+target+'发送固定测试文本。继续？'))return;
         const r=await api({action:'probe',id:select.value,confirm:true});
-        status.textContent=r.status==='synthetic-probe-passed'?'本机测试通过。':'未能验证本机模型。';
+        status.textContent=r.status==='synthetic-probe-passed'?'连接测试通过。':'未能验证模型连接。';
       }));
       row.append(probe);form.append(row);
     }
-    const save=make('button','保存首选模型');save.type='submit';save.disabled=!state.entries.length;form.append(save);
-    if(!state.entries.length)status.textContent='部署尚未提供模型目录。没有模型、密钥或历史资料被提交。';
+    const save=make('button','保存首选模型');save.type='submit';save.disabled=!state.entries.length&&!Object.keys(state.selected).length;form.append(save);
+    if(!state.entries.length)status.textContent=state.personal?'当前没有可用模型。启动本机 Ollama 并准备模型后，可以刷新目录。':'部署尚未提供模型目录。';
   }
   reload.addEventListener('click',()=>void run(async()=>{state=await api();paint();}));
   form.addEventListener('submit',e=>{e.preventDefault();void run(async()=>{
     if(!window.confirm('保存这组按用途选择的首选模型？'))return;
     const selected=Object.fromEntries([...new FormData(form)].filter(([,v])=>v));
     state=await api({action:'select',expectedRevision:state.revision,selected,confirm:true});paint();
-    status.textContent='首选模型已保存。';
+    status.textContent=state.personal?'模型设置已保存。需要时系统会自动更新语义索引。':'首选模型已保存。';
+    if(state.personal)window.dispatchEvent(new Event('twin:model-settings-changed'));
   });});
   void run(async()=>{state=await api();paint();});
 }

@@ -116,6 +116,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     const opts={};
     for(const key of flags){
       if(key.startsWith('--lang='))opts.lang=key.slice(7);
+      else if(!check&&key==='--keep-empty')opts.keepEmpty=true;
       else if(!check&&key.startsWith('--pages='))opts.range=key.slice(8);
       else if(key.startsWith('--tessdata-dir='))opts.dataDir=key.slice(15);
       else throw Error('不支持这个参数。');
@@ -125,7 +126,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
       process.stdout.write('本机 OCR 语言可用；未读取任何扫描件。\n');
     }else{
       const parsed=localScan(input,opts);
-      if(!parsed.pages.some(x=>x.text.trim()))throw Error('所选页未能识别出文字。请换更清晰的扫描件。');
+      if(!opts.keepEmpty&&!parsed.pages.some(x=>x.text.trim()))throw Error('所选页未能识别出文字。请换更清晰的扫描件。');
       writeFileSync(output,JSON.stringify(parsed,null,2),{flag:'wx',mode:0o600});
       process.stdout.write('已在本机生成 '+parsed.pages.length+' 页的核对文字；未上传任何文件。\n');
     }

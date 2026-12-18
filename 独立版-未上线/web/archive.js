@@ -1,4 +1,4 @@
-import {ARCHIVE_V2,archivePrefix,archiveSuffix,archiveSensitiveHints,archiveRecords} from './archive-format.mjs';
+import {ARCHIVE_V2,archivePrefix,archiveSuffix,archiveSensitiveHints,archiveRecords,attachmentHint} from './archive-format.mjs';
 import {normalizeArchiveCopy} from './archive-copy-format.mjs';
 export {archiveSensitiveHints};
 const ENTRY_MAX=80*1024*1024, TOTAL_MAX=180*1024*1024, DOC_MAX=14000;
@@ -10,7 +10,7 @@ const array=x=>Array.isArray(x)?x:[];
 const readBytes=async(blob,a,b)=>new Uint8Array(await blob.slice(a,b).arrayBuffer());
 const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
 
-async function zipEntries(file,{accept=name=>filePattern.test(name),entryMax=ENTRY_MAX,totalMax=TOTAL_MAX,document=false}={}) {
+export async function zipEntries(file,{accept=name=>filePattern.test(name),entryMax=ENTRY_MAX,totalMax=TOTAL_MAX,document=false}={}) {
   const base=Math.max(0,file.size-65557), tail=await readBytes(file,base,file.size), v=dv(tail);
   let end=-1;
   for(let i=tail.length-22;i>=0;i--){
@@ -38,24 +38,31 @@ async function zipEntries(file,{accept=name=>filePattern.test(name),entryMax=ENT
     if(local.getUint32(0,true)!==0x04034b50||local.getUint16(8,true)!==method)fail('ZIP 内的聊天文件不完整。');
     const bytesAt=start+30+local.getUint16(26,true)+local.getUint16(28,true);
     if(bytesAt+packed>at)fail('ZIP 内的聊天文件不完整。');
-    items.push({name,size:expanded, async text(){
+    async function unpack(binary){
       if(method===0){
         if(packed!==expanded)fail('ZIP 内文件长度不符。');
-        return dec.decode(await readBytes(file,bytesAt,bytesAt+packed));
+        const bytes=await readBytes(file,bytesAt,bytesAt+packed);
+        return binary?bytes:dec.decode(bytes);
       }
       let stream; try{stream=new DecompressionStream('deflate-raw');}
       catch{fail('当前浏览器无法直接解压。请选解压后的 conversations JSON。');}
       const reader=file.slice(bytesAt,bytesAt+packed).stream().pipeThrough(stream).getReader();
-      const d=new TextDecoder('utf-8',{fatal:true});let length=0;const parts=[];
+      const decoder=binary?null:new TextDecoder('utf-8',{fatal:true});
+      const output=binary?new Uint8Array(expanded):[];
+      let length=0;
       for(;;){
         const {done,value}=await reader.read();if(done)break;
         length+=value.byteLength;
         if(length>expanded){await reader.cancel();fail('解压内容长度与文件目录不符。');}
-        parts.push(d.decode(value,{stream:true}));
+        if(binary)output.set(value,length-value.byteLength);
+        else output.push(decoder.decode(value,{stream:true}));
       }
       if(length!==expanded)fail('聊天文件解压不完整。');
-      parts.push(d.decode());return parts.join('');
-    }});
+      if(binary)return output;
+      output.push(decoder.decode());
+      return output.join('');
+    }
+    items.push({name,size:expanded,text:()=>unpack(false),bytes:()=>unpack(true)});
   }
   if(!items.length)fail(document?'DOCX 内没有找到正文。':'ZIP 内没有找到 conversations JSON。');
   return items;
@@ -66,6 +73,18 @@ export async function readDocxBody(file){
     if(entries.length!==1)fail('DOCX 中正文章节重复。');
     return await entries[0].text();
   }catch(e){fail(/^DOCX/u.test(e.message)?e.message:'无法读取 DOCX；请重新另存为未加密的 DOCX。');}
+}
+// Only the main document's internal image relationships are eligible for local OCR.
+export async function docxMedia(file,select){
+  const rel='word/_rels/document.xml.rels';
+  const [relations,...duplicates]=await zipEntries(file,{accept:name=>name===rel,entryMax:512*1024,document:true});
+  if(duplicates.length)fail('DOCX 图片关系重复。');
+  const names=select(await relations.text());
+  if(!names.size)return new Map();
+  const entries=await zipEntries(file,{accept:name=>names.has(name),entryMax:8*1024*1024,totalMax:12*1024*1024,document:true});
+  const media=new Map(entries.map(item=>[item.name,item]));
+  if(media.size!==entries.length)fail('DOCX 图片重复。');
+  return media;
 }
 export async function inputFiles(files,onUnreadable=null){
   const out=[];let total=0;
@@ -114,6 +133,13 @@ function gBranch(mapping,current){
   }
   return active.size&&(k==null||k==='')?active:null;
 }
+function messageAttachments(m){
+  const listed=array(m.metadata?.attachments??m.attachments);
+  const embedded=array(m.content?.parts).filter(p=>p&&typeof p==='object'&&!p.text);
+  const attachmentCount=Math.min(999,Math.max(listed.length,embedded.length,Math.trunc(Number(m.attachmentCount))||0));
+  const attachments=(listed.length?listed:embedded).slice(0,20).map(attachmentHint);
+  return {attachmentCount,...(attachments.some(Boolean)?{attachments}:{})};
+}
 function fromChat(c){
   const mapping=c?.mapping;
   if(!mapping||typeof mapping!=='object'||Array.isArray(mapping))return null;
@@ -121,7 +147,7 @@ function fromChat(c){
   const messages=Object.entries(mapping).map(([k,v],index)=>({k,index,m:v?.message})).filter(q=>visible(q.m))
     .sort((a,b)=>(Number(a.m.create_time??0)-Number(b.m.create_time??0))||(a.index-b.index))
     .map(({k,m})=>({role:m.author.role,text:textOf(m),time:iso(m.create_time),
-      branch:active===null?null:!active.has(k),attachmentCount:Math.max(array(m.metadata?.attachments).length,array(m.content?.parts).filter(p=>p&&typeof p==='object'&&!p.text).length)}))
+      branch:active===null?null:!active.has(k),...messageAttachments(m)}))
     .filter(x=>x.text||x.attachmentCount);
   return {id:String(c.conversation_id||c.id||''),title:String(c.title||'未命名聊天'),created:iso(c.create_time),
     archived:c.is_archived===true||c.archived===true,provider:'ChatGPT',branchKnown:active!==null,messages};
@@ -130,7 +156,8 @@ export function parseExport(data,onUnreadableEntry=null){
   if(data?.format==='dot-chat-text-v1'){
     if(typeof data.id!=='string'||!Array.isArray(data.messages))fail('Dot 聊天文件格式无效。');
     return [{id:data.id,title:String(data.title||'Dot 对话'),created:'',archived:false,provider:'Dot',branchKnown:true,
-      messages:data.messages.filter(m=>['user','assistant'].includes(m?.role)&&typeof m.text==='string').map(m=>({role:m.role,text:m.text,time:iso(m.time),branch:false,attachmentCount:Math.min(999,Math.max(0,Number(m.attachmentCount)||0))}))}];
+      messages:data.messages.filter(m=>['user','assistant'].includes(m?.role)&&(typeof m.text==='string'||m.text==null&&messageAttachments(m).attachmentCount))
+        .map(m=>({role:m.role,text:m.text??'',time:iso(m.time),branch:false,...messageAttachments(m)}))}];
   }
   const list=Array.isArray(data)?data:Array.isArray(data?.conversations)?data.conversations:data?.mapping?[data]:[];
   if(!list.length||!list.some(c=>c?.mapping&&typeof c.mapping==='object'))fail('这不是包含聊天记录的导出文件。');
@@ -299,6 +326,8 @@ export async function toNotes(chat){
     if(!raw&&!count)continue;
     do{
       const meta=[m.role,m.time||'',m.branch,count,0,left,false];
+      const hints=array(m.attachments).slice(0,Math.min(count,20)).map(attachmentHint);
+      if(hints.some(Boolean))meta.push(hints);
       const prefix=archivePrefix(meta),suffix=archiveSuffix(count);
       const max=DOC_MAX-header.length-ARCHIVE_V2.length-prefix.length-suffix.length-JSON.stringify(meta).length-16;
       let cut=Math.min(max,raw.length);

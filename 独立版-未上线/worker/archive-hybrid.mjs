@@ -46,7 +46,7 @@ function rankArchiveHybrid(found){
   }
   return [...byID.keys()].sort((a,b)=>byID.get(b)-byID.get(a));
 }
-async function archiveHybridEvidence(db,owner,engine,message,location,excluded,canTransfer=null){
+async function archiveHybridEvidence(db,owner,engine,message,location,excluded,canTransfer=null,accept=null){
   const {results}=await db.prepare(`SELECT v.id,v.title,v.body,v.source_key,v.rev,v.content_hash FROM note_versions v
     WHERE v.owner=? AND substr(v.source_key,1,8)='archive-' AND substr(v.source_key,49,1)='-'
       AND v.rev=(SELECT MAX(z.rev) FROM note_versions z WHERE z.owner=v.owner AND z.source_key=v.source_key)
@@ -58,7 +58,7 @@ async function archiveHybridEvidence(db,owner,engine,message,location,excluded,c
   const map=new Map(docs.map(d=>[d.id,d])), candidates=[], seen=new Set();
   for(const id of rankArchiveHybrid(found)){
     const d=map.get(id);
-    if(!d||excluded.has(d.source))continue;
+    if(!d||excluded.has(d.source)||accept&&!accept(d))continue;
     const claim=location&&(d.author==='assistant'?locationStatement(d.text,location):null);
     if(location&&!claim)continue;
     const quote=claim?.quote??d.quote, key=claim?.key??quote.normalize('NFKC');

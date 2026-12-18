@@ -1,5 +1,5 @@
-// Bounded lexical matching, only for the user's explicit workbench search.
-// Model context (local and cloud) continues using the existing, stricter retriever.
+// Bounded lexical matching shared by workbench search and personal dialogue.
+// Dialogue asks for earlier sources and filters lines that cannot answer it.
 const ROLE_POINT=Object.freeze({user:4,document:2,note:1,assistant:0});
 const BENCH_LIMIT=48;
 const STOP_WORDS=new Set(['资料','内容','记录','信息','情况','东西','主题','试试','现在','之前','关于','相关','我的','数据','有没有']);
@@ -42,41 +42,66 @@ function benchSpans(row,copied=new Set()){
   const author=row.source_key.startsWith('document-')?'document':'note';
   return lines(row.body).map((text,i)=>({text,line:i+1,author,time:null}));
 }
-async function workbenchEvidence(db,owner,p){
+function personalEvidenceSpans(span,structured,topic){
+  const sentences=personalSentences(span.text);
+  const parts=structured||sentences.some(text=>personalStatement(text))?
+    sentences.flatMap(text=>text.split(/[，,]/u)):sentences;
+  return parts.map(text=>text.trim()).filter(text=>text&&!personalStatement(text)&&
+    !PERSONAL_REPORT.test(text)&&!/[?？]|(?:吗|呢)[。！!]?$/u.test(text)&&(topic===null||personalSearchTopic(text)!==topic))
+    .map(text=>({...span,text}));
+}
+async function workbenchEvidence(db,owner,p,{before=null,excluded=null,projectScope=null,activeFiles=before!==null}={}){
   const initial=await governance(db,owner);
   const empty=extra=>({known:false,memories:[],evidence:[],...extra});
   if(!initial.enabled)return empty({paused:true});
+  const personal=before!==null;
   const q=picker(p.query,100),plan=lexicalPlan(q);
   const role=p.evidenceRole??'all';
   if(!['all','user','assistant','material'].includes(role))fail('请选择来源类型。');
   if(!plan.sqlKeys.length)return empty({});
+  const keys=personal?[...new Set(plan.sqlKeys.flatMap(key=>key.includes('评审')?
+    [key,key.replaceAll('评审','走查'),key.replaceAll('评审','review')]:[key]))]:plan.sqlKeys;
   const isRole=e=>role==='all'||(role===e.author&&!e.quotedAssistant&&!e.labeledExternalAdvice)||(role==='material'&&(e.author==='document'||e.author==='note'));
-  const rejected=await rejectedSources(db,owner,q);
-  const memories=(await memoryRows(db,owner))
+  const rejected=excluded??await rejectedSources(db,owner,q);
+  const memories=personal?[]:(await memoryRows(db,owner))
     .filter((x,i,all)=>all.findIndex(y=>y.key===x.key)===i)
     .filter(x=>!rejected.has(x.source)&&literalGrade(x.topic+' '+x.value,plan)).slice(0,6);
   const candidates=(await db.prepare(`SELECT v.id,v.title,v.body,v.rev,v.source_key,v.created_at,
     CASE WHEN substr(v.source_key,1,10)=? THEN (SELECT MAX(z.id) FROM note_versions z WHERE z.owner=v.owner AND z.source_key=v.source_key)
-      ELSE v.id END AS link_id
-    FROM note_versions v WHERE v.owner=? AND ((
+      ELSE v.id END AS link_id${personal?',m.items AS personal_items':''}
+    FROM note_versions v ${personal?'LEFT JOIN personal_memory_sources m ON m.owner=v.owner AND m.source=v.id':''}
+    WHERE v.owner=? ${personal?'AND v.id<?':''} AND ((
       substr(v.source_key,1,1)<>'~' AND v.rev=(SELECT MAX(z.rev) FROM note_versions z WHERE z.owner=v.owner AND z.source_key=v.source_key)
     ) OR (?=1 AND substr(v.source_key,1,10)=? AND v.rev=1))
-    AND (${plan.sqlKeys.map(()=>'instr(lower(v.body),?)>0').join(' OR ')})
-    ORDER BY v.id DESC LIMIT ?`).bind(CHAT,owner,p.includeDialogue===true?1:0,CHAT,...plan.sqlKeys,BENCH_LIMIT+1).all()).results;
+    ${activeFiles?'AND '+activeOriginalNote('v'):''}
+    ${projectScope?'AND v.id IN (SELECT value FROM json_each(?))':''}
+    AND (${keys.map(()=>'instr(lower(v.body),?)>0').join(' OR ')})
+    ORDER BY v.id DESC LIMIT ?`).bind(CHAT,owner,...(personal?[before]:[]),p.includeDialogue===true?1:0,CHAT,
+      ...(projectScope?[projectScope.ids]:[]),...keys,BENCH_LIMIT+1).all()).results;
   const best=[];
   for(const row of candidates.slice(0,BENCH_LIMIT)){
-    if(rejected.has(row.link_id))continue;
+    if(rejected.has(row.link_id)||personal&&rejected.has(row.id))continue;
+    if(personal&&(row.source_key.startsWith(ARCHIVE_COPY_KEY)||personalSensitive(row.title)))continue;
     let top;
     const copied=row.source_key.startsWith(CHAT)?await dialogueCopySpans(db,owner,row.id):undefined;
-    for(const e of benchSpans(row,copied)){
-      if(!isRole(e))continue;
-      const hit=literalGrade(e.text,plan);
+    const archivedLines=personal&&row.source_key.startsWith('archive-')?new Set((archiveRecords(row.body)??[])
+      .filter(turn=>turn.author==='user'&&turn.branch==='selected'&&!turn.split&&!personalSensitive(turn.text))
+      .flatMap(turn=>lines(turn.text).map((_,index)=>turn.line+index))):null;
+    const memoryLines=personal&&row.personal_items?new Set(JSON.parse(row.personal_items).map(item=>item.line)):null;
+    const spans=(projectScope?projectScope.bySource.get(row.id).spans:benchSpans(row,copied)).filter(isRole);
+    const matches=!personal?spans:spans
+      .filter(e=>e.author!=='assistant'&&!e.quotedAssistant&&!e.labeledExternalAdvice&&!e.fiction&&!personalSensitive(e.text)&&
+        (!archivedLines||archivedLines.has(e.line)))
+      .flatMap(e=>e.author==='user'?personalEvidenceSpans(e,memoryLines?.has(e.line),plan.phrase):[e]);
+    for(const e of matches){
+      const hit=literalGrade(personal?personalSearchAlias(e.text):e.text,plan);
       if(!hit)continue;
       const order=hit.grade+(e.quotedAssistant||e.labeledExternalAdvice||e.fiction?-1:ROLE_POINT[e.author]);
       if(!top||top.order<order){
         const {text,...meta}=e;
         const at=Math.max(0,hit.position-72);
-        top={id:row.link_id,title:row.title,...meta,excerpt:text.slice(at,at+390),match:hit.match,order};
+        const excerpt=text.slice(at,at+390);
+        top={id:personal?row.id:row.link_id,title:row.title,...meta,excerpt:personal?excerpt.trim():excerpt,match:hit.match,order};
       }
     }
     if(top)best.push(top);

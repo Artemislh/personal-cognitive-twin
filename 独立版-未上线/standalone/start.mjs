@@ -5,14 +5,21 @@ import {lstatSync,mkdirSync,openSync,closeSync,readFileSync,writeFileSync,unlink
 import {join,resolve} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
-import app,{runPersonalMemoryBatch,runStandaloneArchiveBatch,runStandaloneChangeCheck,runStandaloneDialogueReview} from './worker.mjs';
-import {probeLocalOllama} from './ollama-probe.mjs';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
+import app,{foldProjectChanges,originalNeeds,refreshOriginalNotes,personalSensitive,originalFileProjects,runPersonalMemoryBatch,runPersonalVectorBatch,runPersonalProjectsBatch,runStandaloneArchiveBatch,runStandaloneChangeCheck,runStandaloneDialogueReview} from './worker.mjs';
+import {createOllamaRuntime,probeLocalOllama} from './ollama-probe.mjs';
 import {restoreLocal} from './restore.mjs';
 import {createLocalHybrid,localHybridOptions} from './hybrid-local.mjs';
 import {localScopedHybrid} from './scoped-hybrid-local.mjs';
+import {createFileLinks} from './file-links.mjs';
+import {createFileChecks,createOfficeReader} from './file-checks.mjs';
+import {scanLocalPages} from './auto-ocr.mjs';
+import {createOriginalFileStore} from './original-files.mjs';
+import {createFullBackup,isFullBackup,restoreFullBackup} from './full-backup.mjs';
 
 const owner='local-owner';
-const MAX=128*1024, LOCK_LIMIT=4096, DOCKER_PORT=8765;
+const MAX=128*1024, FILE_MAX=16*1024*1024, LOCK_LIMIT=4096, DOCKER_PORT=8765;
 const LOCAL_ENGINE=new Set(['/local/session.mjs','/local/weights.mjs','/local/engine.js','/local/dialogue.mjs','/local/context.mjs','/local/local-check.mjs']);
 const SECRET=()=>randomBytes(32).toString('base64url');
 const same=(a,b)=>typeof a==='string'&&/^[A-Za-z0-9_-]{43}$/u.test(a)&&timingSafeEqual(Buffer.from(a),Buffer.from(b));
@@ -36,22 +43,29 @@ function readRestoreBackup(backup){
   try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
   catch{throw Error('备份不是完整的 UTF-8 JSON。请重新导出知识库备份；没有创建恢复数据库。');}
 }
-function openDatabase(directory,backup){
+async function openDatabase(directory,backup){
   try{mkdirSync(directory,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}
   protectedPath(directory,true);
   const path=join(directory,'twin.sqlite');
+  const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
   // Defense in depth: never attach an unexpected SQLite sidecar.
   for(const s of ['-journal','-wal','-shm'])if(existsSync(path+s))protectedPath(path+s,false);
   if(backup){
-    restoreLocal(readRestoreBackup(backup),path);
+    try{protectedPath(backup,false);}
+    catch(e){
+      if(e?.code==='ENOENT')throw Error('找不到备份文件，请核对 --restore 后面的路径。');
+      throw Error('无法安全读取备份文件。请选择自己拥有的普通文件，并限制为仅自己可读写。');
+    }
+    if(isFullBackup(backup))await restoreFullBackup(backup,path,schema,owner);
+    else restoreLocal(readRestoreBackup(backup),path);
   }else{
     try{const fd=openSync(path,'wx',0o600);closeSync(fd);}
     catch(e){if(e.code!=='EEXIST')throw e;}
   }
   protectedPath(path,false);
   const sqlite=new DatabaseSync(path);
-  sqlite.exec('PRAGMA busy_timeout=2500');
-  sqlite.exec(readFileSync(new URL('./schema.sql',import.meta.url),'utf8'));
+  sqlite.exec('PRAGMA busy_timeout=2500; PRAGMA secure_delete=ON');
+  sqlite.exec(schema);
   return sqlite;
 }
 function sqlAdapter(sqlite){
@@ -74,11 +88,11 @@ function processChangeClock(){
 export async function startLocal({dataDir,backup,changeClock=processChangeClock(),docker=false,hybridOptions=null}){
   if(docker===true&&process.getuid?.()===0)throw Error('Docker 独立版需要使用非 root 用户，请核对 TWIN_UID。');
   const directory=resolve(dataDir);
-  const sqlite=openDatabase(directory,backup?resolve(backup):null);
+  const sqlite=await openDatabase(directory,backup?resolve(backup):null);
   // The process runner shares a serialized SQLite access lane with owner HTTP
   // requests. No header or JSON action can enter the runner. A restart creates
   // a new in-memory epoch and never starts previously authorized work.
-  let closed=false,processStopped=false,timer=null,changeTimer=null,change=null,work=Promise.resolve();
+  let closed=false,processStopped=false,timer=null,changeTimer=null,change=null,work=Promise.resolve(),dialogueWork=null,ocrWork=null;
   function serialize(job){
     const next=work.then(()=>{if(closed)throw Error('本机服务正在关闭。');return job();});
     work=next.catch(()=>{});
@@ -228,17 +242,46 @@ export async function startLocal({dataDir,backup,changeClock=processChangeClock(
     memoryTimer=setTimeout(()=>{
       memoryTimer=null;
       serialize(async()=>{
-        const more=await runPersonalMemoryBatch(served,owner);
+        fileLinks.sync();
+        const moreMemory=await runPersonalMemoryBatch(served,owner);
+        const moreProjects=await runPersonalProjectsBatch(served,owner);
         memoryFailures=0;
-        if(more)wakePersonalMemory();
+        if(moreMemory||moreProjects)wakePersonalMemory();
       }).catch(()=>{
         if(++memoryFailures<=3)wakePersonalMemory(2000*memoryFailures);
       });
     },delay);
     memoryTimer.unref();
   }
+  let vectorTimer=null,vectorWork=null,vectorFailures=0,vectorWakePending=false;
+  function wakePersonalVector(delay=160){
+    if(closed||vectorTimer!==null)return;
+    if(vectorWork!==null){vectorWakePending=true;return;}
+    vectorTimer=setTimeout(async()=>{
+      vectorTimer=null;
+      vectorWork=runPersonalVectorBatch(served,owner);
+      let next=null;
+      try{
+        if(await vectorWork)next=160;
+        vectorFailures=0;
+      }catch{
+        if(++vectorFailures<=3)next=2000*vectorFailures;
+      }finally{vectorWork=null;}
+      if(vectorWakePending){vectorWakePending=false;vectorFailures=0;next=160;}
+      if(next!==null)wakePersonalVector(next);
+    },delay);
+    vectorTimer.unref();
+  }
+  const fileLinks=createFileLinks(sqlite,owner,{fold:foldProjectChanges,describe:originalNeeds,projects:originalFileProjects,sensitive:personalSensitive});
+  const originals=createOriginalFileStore(sqlite,originalFileProjects);
+  const checks=createFileChecks({store:originals,owner,serialize,sensitive:personalSensitive,
+    busy:()=>!!ocrWork,refresh:result=>refreshOriginalNotes(served,owner,result)});
   const served={DB:sqlAdapter(sqlite),TWIN_OFFLINE:true,TWIN_LOCAL_PROCESS:localProcess,...(hybrid?{TWIN_LOCAL_HYBRID:hybrid,TWIN_LOCAL_SCOPED_HYBRID:localScopedHybrid(sqlite,directory,hybridOptions)}:{}),
-    TWIN_PERSONAL_MODE:true,TWIN_WAKE_PERSONAL_MEMORY:wakePersonalMemory,
+    TWIN_PERSONAL_MODE:true,TWIN_WAKE_PERSONAL_MEMORY:wakePersonalMemory,TWIN_WAKE_PERSONAL_VECTOR:wakePersonalVector,
+    TWIN_OFFICE:createOfficeReader(),TWIN_LOCAL_OCR:scanLocalPages,TWIN_ORIGINAL_FILES:originals,TWIN_FILE_LINKS:fileLinks,TWIN_FILE_CHECKS:checks,TWIN_FULL_BACKUP:()=>createFullBackup(sqlite,directory,owner),
+    TWIN_PUBLIC_TOOLS:true,TWIN_BRAVE_SEARCH_KEY:process.env.TWIN_BRAVE_SEARCH_KEY,
+    TWIN_OLLAMA_RUNTIME:createOllamaRuntime(),
+    ...(process.env.TWIN_ENABLE_OPENAI==='1'?{TWIN_PERSONAL_OPENAI:true,OPENAI_API_KEY:process.env.OPENAI_API_KEY,OPENAI_MODEL:process.env.OPENAI_MODEL}:{}),
     ...(process.env.TWIN_ENABLE_OLLAMA==='1'?{TWIN_OLLAMA_PROBE:probeLocalOllama,TWIN_MODEL_CATALOG:process.env.TWIN_MODEL_CATALOG}:{})};
   const label='twin-'+randomBytes(10).toString('hex')+'.localhost';
   const unlock=SECRET(),session=SECRET(),deadline=Date.now()+600000;
@@ -283,13 +326,26 @@ export async function startLocal({dataDir,backup,changeClock=processChangeClock(
         return response(res,404,'离线版不提供该入口。');
       const headers=new Headers({'oai-authenticated-user-id':owner});
       for(const h of ['content-type','x-twin-request','origin','sec-fetch-site'])if(typeof req.headers[h]==='string')headers.set(h,req.headers[h]);
-      const body=method==='POST'?await readBounded(req,MAX):undefined;
-      const r=await serialize(()=>app.fetch(new Request(url,{method,headers,body}),served));
+      const ocr=method==='POST'&&['/api/documents/ocr','/api/documents/office'].includes(url.pathname);
+      const body=method==='POST'?await readBounded(req,ocr||url.pathname==='/api/documents/original'?FILE_MAX:MAX):undefined;
+      const execute=()=>app.fetch(new Request(url,{method,headers,body}),served);
+      let r;
+      if(ocr){
+        if(closed||ocrWork)return response(res,409,'本机正在识别另一份资料。');
+        ocrWork=execute();
+        try{r=await ocrWork;}finally{ocrWork=null;}
+      }else if(method==='POST'&&['/api/agent/chat','/api/agent/external'].includes(url.pathname)){
+        if(closed||dialogueWork)return response(res,409,'上一轮对话仍在处理，请稍后重试。');
+        dialogueWork=execute();
+        try{r=await dialogueWork;}finally{dialogueWork=null;}
+      }else r=await serialize(execute);
       const out=Object.fromEntries(r.headers);
       if(out['content-type']?.startsWith('text/html'))out['content-security-policy']=
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; worker-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
       out['referrer-policy']='no-referrer';
-      res.writeHead(r.status,out);res.end(Buffer.from(await r.arrayBuffer()));
+      res.writeHead(r.status,out);
+      if(url.pathname==='/api/backup/full'&&r.ok&&r.body)await pipeline(Readable.fromWeb(r.body),res);
+      else res.end(Buffer.from(await r.arrayBuffer()));
     }catch{if(!res.headersSent)response(res,400,'本机请求未完成。');else res.end();}
   });
   server.requestTimeout=12000;
@@ -331,10 +387,12 @@ export async function startLocal({dataDir,backup,changeClock=processChangeClock(
   }catch(e){stopSockets();relay?.close();server.close();sqlite.close();throw e;}
   const ttl=setTimeout(cleanLink,600000);ttl.unref();
   wakePersonalMemory();
+  wakePersonalVector();
+  checks.wake();
   async function close(){
-    if(closed)return;closed=true;clearTimeout(ttl);clearTimeout(timer);clearTimeout(memoryTimer);clearChange();clearReview();cleanLink();
+    if(closed)return;closed=true;clearTimeout(ttl);clearTimeout(timer);clearTimeout(memoryTimer);clearTimeout(vectorTimer);clearChange();clearReview();cleanLink();
     stopSockets();
-    await Promise.all([new Promise(ok=>server.close(ok)),relay?new Promise(ok=>relay.close(ok)):null,work]);
+    await Promise.allSettled([checks.close(),new Promise(ok=>server.close(ok)),relay?new Promise(ok=>relay.close(ok)):null,work,dialogueWork,ocrWork,vectorWork]);
     hybrid?.close();sqlite.close();
   }
   return {htmlPath,close};
@@ -347,7 +405,7 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     const docker=args.length===1&&args[0]==='--docker';
     const restore=args.length===2&&args[0]==='--restore';
     if(!dataDir||(args.length&&!docker&&!restore))
-      throw Error('用法：node start.mjs 本机资料目录 [--restore 知识库备份.json]；容器内请用随包的 Compose 配置。');
+      throw Error('用法：node start.mjs 本机资料目录 [--restore 备份文件]；容器内请用随包的 Compose 配置。');
     const local=await startLocal({dataDir,backup:restore?args[1]:undefined,docker,hybridOptions:localHybridOptions()});
     console.log(docker?'数字分身容器已启动。请从宿主机的数据目录打开一次性入口：'+local.htmlPath+'。':
       '数字分身仅在本机运行。打开文件：'+local.htmlPath+'。结束时按 Ctrl+C。');

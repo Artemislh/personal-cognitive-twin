@@ -19,6 +19,7 @@
 <main id="workspace" tabindex="-1">
 <section class="workspace-pane" id="reference-library" data-pane="library" aria-labelledby="library-title" hidden>
 <div class="pane-head"><div><h2 id="library-title">资料库</h2><p>搜索、筛选和核对入库资料。</p></div><div class="actions"><a class="action-link secondary" href="/scoped-knowledge">知识空间</a><a class="action-link secondary" href="/wiki">主题 Wiki</a><a class="action-link secondary" href="#note-entry">写笔记</a><a class="action-link primary-link" href="#import-center">导入资料</a></div></div>
+<div id="file-checks" class="personal-only" hidden></div>
 <section class="card records" id="records" aria-label="搜索与阅读资料">
   <div class="library-board">
     <div class="library-results">
@@ -42,9 +43,14 @@
 </section>
 <section class="workspace-pane" data-pane="dialogue" aria-labelledby="dialogue-title">
 <section class="card agent dialogue-workbench" id="agent" aria-labelledby="dialogue-title"><div class="dialogue-main">
-<div class="pane-head dialogue-head"><div><h2 id="dialogue-title">和分身对话</h2><p id="agent-model">正在检查对话模式…</p></div><a class="action-link secondary" href="#reference-library">浏览资料</a></div>
+<div class="pane-head dialogue-head"><div><h2 id="dialogue-title">和分身对话</h2><p id="agent-model">正在检查对话模式…</p></div><div class="actions"><a class="action-link secondary personal-only" href="#document-import">导入文件</a><a class="action-link secondary" href="#reference-library">浏览资料</a></div></div>
 <div id="agent-turns" aria-label="最近对话" aria-live="polite"></div>
 <details class="dialogue-tools"><summary>对话工具</summary><div class="actions"><a class="action-link secondary" href="#twin">查站内证据</a><button id="agent-decision-open" type="button" class="secondary">对照已确认的决定</button></div><section id="agent-decision-result" aria-live="polite"></section>
+<details class="personal-only"><summary>用聊天整理和比较项目</summary>
+<p>取别名可以说「北辰项目也叫 Polaris」，改名可以说「把北辰项目改名为星河」。旧名仍能找到原资料。</p>
+<p>归错了可以说「把刚上传的文件归到星河项目」，或从回答的原文里点「纠正项目归属」。</p>
+<p>问「还有哪些附件没补齐？」可查缺件。把原文件拖进来即可自动匹配，线索不足时可以说「把刚上传的文件关联到缺件 #3」。</p>\n<p>问「这版跟上版改了什么？」或「对比《进度.txt》的 v1 和 v3」，可以逐条核对增删和修改。用「v2 实际变更时间是 2026 年 3 月 8 日」补充日期。</p>
+<p>想看区别或历史，可以问「对比星河和云帆项目的进度和风险」「星河项目的负责人怎么变的？」</p></details>
 <details id="local-panel" hidden><summary>浏览器本机模型（实验）</summary>
 <p id="local-hosted-note">首次准备约下载 500 MB，只下载公开文件。模型准备后可在当前页面复用。刷新后可以重新下载，或使用已下载的同一模型文件。你明确选择本机回复时，站点先保存你的原话。默认只处理当前一句。你也可以另行允许本轮读取少量相关文字，不带完整历史。生成的回复只在本页显示，不写入站点。你也可逐次勾选继续本页最近两轮，不会加载站外对话。</p>
 <p id="local-offline-note" hidden>仅用你选的两份本机文件。按大小和 SHA-256 核对后才启动；不会联网下载或调用云端。独立版使用说明列出了文件。按次选择本机回复；原话先存在本机，生成的回答只在当前页显示。小模型可能答错。</p>
@@ -71,13 +77,18 @@
 <section class="workspace-pane" data-pane="graph" aria-labelledby="graph-title" hidden>
 <section class="card graph" id="knowledge-graph" aria-labelledby="graph-title">
 <div class="pane-head graph-head">
-  <div><h2 id="graph-title">知识图谱</h2><p>聊天提及用于找原话；只有已确认关系才进入图谱。</p></div>
+  <div><h2 id="graph-title">知识图谱</h2><p class="personal-legacy">聊天提及用于找原话；只有已确认关系才进入图谱。</p></div>
   <div class="actions"><a href="/extract" class="action-link secondary">提取关系</a></div>
   <div class="graph-mode" role="group" aria-label="图谱类型">
     <button type="button" class="secondary" id="archive-map-mode" aria-pressed="true" aria-controls="archive-map">聊天提及</button>
     <button type="button" class="secondary" id="confirmed-map-mode" aria-pressed="false" aria-controls="confirmed-map">已确认关系</button>
   </div>
 </div>
+<section class="project-panel" data-project-view="graph" hidden aria-labelledby="project-graph-title">
+  <h2 id="project-graph-title">项目证据图谱</h2>
+  <label for="project-graph-choice">项目</label><select id="project-graph-choice"></select>
+  <p data-project-status role="status"></p><div data-project-results></div>
+</section>
 <div id="archive-map">
   <div class="archive-map-toolbar">
     <details class="archive-topic-index" id="archive-topic-index">
@@ -123,18 +134,19 @@
 <div id="selection" class="selection" aria-live="polite">点击节点或连线查看证据。</div></div></section>
 </section>
 <section class="workspace-pane" id="import-center" data-pane="import" aria-labelledby="import-center-title" hidden>
-<div class="pane-head"><div><h2 id="import-center-title">导入资料</h2><p>先预览，再选择要保存的内容。预览不会上传文件。</p></div><a class="action-link secondary" href="#reference-library">返回资料库</a></div>
+<div class="pane-head"><div><h2 id="import-center-title">导入资料</h2><p><span class="personal-legacy">先预览，再选择要保存的内容。预览不会上传文件。</span><span class="personal-only">文件和扫描件在本机处理。预览不会保存到资料库。</span></p></div><a class="action-link secondary" href="#reference-library">返回资料库</a></div>
 <nav class="subnav route-nav" data-section-nav aria-label="导入方式"><a href="#history-import">ChatGPT 历史</a><a href="#document-import">PDF、文本和文档</a><a href="#note-entry">手工笔记</a></nav>
-<section class="card" id="history-import" data-section hidden><h2>导入历史聊天</h2><p>选择 ChatGPT 的 ZIP 或 conversations JSON。先检查，再勾选并导入。</p><details><summary>导入哪些内容？</summary><p>选择 ChatGPT 导出的 ZIP 或 conversations JSON。先在本机检查，再勾选要导入的对话（含归档）。只保存所选聊天原文和消息时间，不调用模型。可在知识图谱查看聊天主题；主题不会自动成为已确认关系。含密码、密钥或不想保存的对话请不要勾选。附件、音频和其他账号资料不会上传。中断后可重新选择同一导出；点导入后只先用分块编号和校验值查重，已有的相同分块不会重发正文或覆盖当前版本。编辑过的历史分支仍可查原文，但不会作为当前记忆；分支无法核实的资料只进原文库。遇到无法读取或冲突的分卷，可在确认后只处理可读对话；哪怕所选都保存了，也不代表历史完整。</p></details><label for="import-files">聊天导出文件</label><input type="file" id="import-files" accept=".zip,.json,application/json,application/zip" multiple><div class="actions"><button type="button" id="inspect-archive">检查文件</button><button type="button" id="start-archive" disabled>导入到私有知识库</button><button type="button" class="secondary" id="stop-archive" disabled>停止导入</button></div><p id="import-status" role="status"></p><div id="archive-receipt" aria-live="polite"></div><label class="toggle" id="archive-partial-choice" hidden><input id="archive-partial-ack" type="checkbox">只处理可读的对话。我知道仍有内容未读到。</label><div id="archive-review-next" aria-live="polite"></div><button id="archive-save-receipt" type="button" class="secondary" disabled>下载仅含数量的核对清单</button><fieldset id="archive-selection" hidden><legend>选择要保存的对话</legend><div class="actions"><button type="button" class="secondary" id="archive-all">选中未标记的对话</button><button type="button" class="secondary" id="archive-none">清空选择</button></div><label class="toggle" id="archive-sensitive-choice" hidden><input id="archive-allow-sensitive" type="checkbox">允许我手动选择已标记对话（可能把明文凭证存进知识库）</label><p id="archive-count" role="status"></p><div id="archive-list"></div></fieldset><div id="archive-copy-preview" aria-live="polite"></div></section><section class="card" id="document-import" data-section hidden><h2>导入文件</h2>
-<p>支持文本、Markdown、源码、DOCX、已保存的网页和文字型 PDF。先预览，再保存所选文字。</p>
-<details><summary>扫描件、照片：使用本机 OCR 工具</summary>
-<p>站点不会上传扫描原件，也不会自动执行 OCR。先下载工具，再在有 Node.js 和 Tesseract 的电脑上运行；PDF 还需要本机 Poppler。处理默认使用已安装的英文包。中文识别需本机安装简体中文语言数据。可到 <a href="https://tesseract-ocr.github.io/tessdoc/Data-Files" target="_blank" rel="noopener noreferrer">Tesseract 官方语言数据说明</a>查看来源。</p>
+<section class="card" id="history-import" data-section hidden><h2>导入历史聊天</h2><p>选择 ChatGPT 的 ZIP 或 conversations JSON。先检查，再勾选并导入。</p><details><summary>导入哪些内容？</summary><p>选择 ChatGPT 导出的 ZIP 或 conversations JSON。先在本机检查，再勾选要导入的对话（含归档）。保存所选聊天原文、消息时间和可用的附件名、大小、校验值，不调用模型。可在知识图谱查看聊天主题；主题不会自动成为已确认关系。含密码、密钥或不想保存的对话请不要勾选。不会自动读取导出包里的附件本体、音频或其他账号资料。中断后可重新选择同一导出；点导入后只先用分块编号和校验值查重，已有的相同分块不会重发正文或覆盖当前版本。编辑过的历史分支仍可查原文，但不会作为当前记忆；分支无法核实的资料只进原文库。遇到无法读取或冲突的分卷，可在确认后只处理可读对话；哪怕所选都保存了，也不代表历史完整。</p></details><label for="import-files">聊天导出文件</label><input type="file" id="import-files" accept=".zip,.json,application/json,application/zip" multiple><div class="actions"><button type="button" id="inspect-archive">检查文件</button><button type="button" id="start-archive" disabled>导入到私有知识库</button><button type="button" class="secondary" id="stop-archive" disabled>停止导入</button></div><p id="import-status" role="status"></p><div id="archive-receipt" aria-live="polite"></div><label class="toggle" id="archive-partial-choice" hidden><input id="archive-partial-ack" type="checkbox">只处理可读的对话。我知道仍有内容未读到。</label><div id="archive-review-next" aria-live="polite"></div><button id="archive-save-receipt" type="button" class="secondary" disabled>下载仅含数量的核对清单</button><fieldset id="archive-selection" hidden><legend>选择要保存的对话</legend><div class="actions"><button type="button" class="secondary" id="archive-all">选中未标记的对话</button><button type="button" class="secondary" id="archive-none">清空选择</button></div><label class="toggle" id="archive-sensitive-choice" hidden><input id="archive-allow-sensitive" type="checkbox">允许我手动选择已标记对话（可能把明文凭证存进知识库）</label><p id="archive-count" role="status"></p><div id="archive-list"></div></fieldset><div id="archive-copy-preview" aria-live="polite"></div></section><section class="card" id="document-import" data-section hidden><h2>导入文件</h2>
+<p class="personal-legacy">支持文本、Markdown、源码、DOCX、已保存的网页和文字型 PDF。先预览，再保存所选文字。</p>
+<p class="personal-only" id="document-drop">把文件拖到这里，或选择文件后导入。本机会自动识别照片、PDF 扫描页、图文混排页和 Word 正文里的 PNG、JPEG 插图，并去除与正文重复的文字。Excel、PowerPoint 和 Word 会提取正文、截图、矢量图、图表和嵌入对象文字，保留原件和位置。疑似含凭证或识别不清的文件会留待核对。</p>
+<details><summary>手动识别扫描件和照片（备用）</summary>
+<p><span class="personal-legacy">站点不会上传扫描原件，也不会自动执行 OCR。</span>先下载工具，再在有 Node.js 和 Tesseract 的电脑上运行；PDF 还需要本机 Poppler。处理默认使用已安装的英文包。中文识别需本机安装简体中文语言数据。可到 <a href="https://tesseract-ocr.github.io/tessdoc/Data-Files" target="_blank" rel="noopener noreferrer">Tesseract 官方语言数据说明</a>查看来源。</p>
 <p><a class="link" href="/ocr/twin-scan-local.mjs">下载本机扫描文字工具</a></p>
 <pre>node twin-scan-local.mjs --check --lang=chi_sim
 node twin-scan-local.mjs 扫描件.pdf 识别结果.twin-scan.json --lang=chi_sim --pages=1-5</pre><p>若语言数据放在单独目录，两条命令都可加 <code>--tessdata-dir=语言包目录</code>。</p>
 <p>单轮最多 12 页、原件不超过 8 MB。PNG/JPEG 不用写页码。把生成的 <code>.twin-scan.json</code> 选到下面，逐页展开核对，只勾选要保存的页。识别质量提示仅供参考。</p></details>
 <label for="document-files">选取文件</label><input id="document-files" type="file" accept=".txt,.md,.markdown,.csv,.log,.json,.java,.js,.ts,.py,.sql,.html,.htm,.docx,.pdf" multiple>
-<div class="actions"><button type="button" id="document-inspect" class="secondary">在本机检查</button><button type="button" id="document-save" disabled>保存勾选的文字</button></div>
+<div class="actions"><button type="button" class="personal-only" id="document-auto-import" disabled>导入所选文件</button><button type="button" id="document-inspect" class="secondary">先预览</button><button type="button" id="document-save" disabled>保存勾选的资料</button></div>
 <div id="document-preview"></div><p id="document-status" role="status"></p></section>
 <section class="card note" id="note-entry" data-section hidden><h2>写笔记</h2><p>可以只保存原文。要更新图谱，请先检查并勾选候选关系。</p>
 <form id="ingest"><label for="key">资料编号</label><input id="key" required maxlength="100" placeholder="留空时由系统生成（仅保存原文）"><label for="title">标题</label><input id="title" required maxlength="120" placeholder="笔记标题">
@@ -189,10 +201,18 @@ node twin-scan-local.mjs 扫描件.pdf 识别结果.twin-scan.json --lang=chi_si
 <div class="actions"><button type="button" class="secondary" id="control-count">查看运行记录</button><button type="button" class="secondary" id="control-check">运行规则自检</button><button type="button" class="secondary" id="cloud-curation-status">查看后台整理就绪状态</button><button type="button" class="secondary" id="cloud-curation-check">演练后台整理权限</button><button type="button" class="secondary" id="control-links">管理问法纠错</button><button type="button" class="secondary" id="control-metrics">已保存的纠错验证</button></div><div id="control-result" aria-live="polite"></div></details></section>
 </div>
 <section class="card" id="backup" data-section hidden><h2>数据与备份</h2>
+<section class="personal-only" aria-labelledby="full-backup-title">
+<h3 id="full-backup-title">本机完整备份</h3>
+<p>包含聊天、各版原文件、证据、Wiki 和图谱。请把备份保存在你控制的位置。</p>
+<a class="action-link primary" href="/api/backup/full">下载完整备份</a>
+<details><summary>恢复完整备份</summary><p>在独立版解压目录执行以下命令。恢复会校验备份，然后写入新资料目录。</p>
+<pre>chmod 600 ./分身完整备份.twin-backup
+node start.mjs ./twin-restored --restore ./分身完整备份.twin-backup</pre></details>
+</section>
 <details class="personal-only"><summary>查阅以前的工作台资料</summary><div class="actions"><a href="#knowledge-graph" class="action-link secondary">已有知识图谱</a><a href="#memory" class="action-link secondary">以前的记忆与复习</a></div></details>
 <div class="actions"><a href="/material-admin" class="action-link secondary">资料处理、存储与版本</a><a href="/rep-integrations" class="action-link secondary">网络搜索、MCP 与 Skill</a></div>
 <p>下载站内备份，保存到你自己控制的地方。备份包含私密原文，不包含模型密钥；请不要公开分享。</p>
-<div class="actions"><a class="action-link primary" href="/api/export">下载知识库备份</a><a class="link" href="/backup/restore-twin.mjs">下载本地恢复工具</a><a class="link" href="/backup/twin-backup-reader.html">下载离线阅读器</a></div>
+<div class="actions"><a class="action-link primary personal-legacy" href="/api/export">下载知识库备份</a><a class="action-link personal-only" href="/api/export">仅导出文字 JSON</a><a class="link" href="/backup/restore-twin.mjs">下载 JSON 恢复工具</a><a class="link" href="/backup/twin-backup-reader.html">下载离线阅读器</a></div>
 <p id="standalone-download"><a class="link" href="/backup/standalone.tar.gz">下载本机独立版</a>。可用 Node.js 24 直接启动；也附可选 Docker Compose 配置（未实机验证）。不影响线上站点。</p>
 <label for="backup-file">在本机校验备份（JSON）</label><input type="file" id="backup-file" accept=".json,application/json">
 <div class="actions"><button type="button" id="backup-check">在本机校验</button></div><div id="backup-report" role="status"></div>
@@ -219,4 +239,5 @@ node twin-scan-local.mjs 扫描件.pdf 识别结果.twin-scan.json --lang=chi_si
 </section>
 </section>
 </main></div>
+<script type="module" src="/personal-projects.mjs"></script>
 </body></html>

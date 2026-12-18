@@ -49,6 +49,8 @@ test('scoped knowledge prevents cross-space and cross-owner reads, preserves evi
     assert.deepEqual(result.faqs.map(x=>x.id),[faq.id]);assert.equal(result.messages[0].text,text);
     const answer=await ok('ask',{...scope,question:'共享关键词？'});
     assert.equal(answer.kind,'faq');assert.equal(answer.faq.source,message.id);
+    for(let i=0;i<40;i++)await ok('create-faq',{...scope,question:'补充问题 '+i,answer:'补充答复',confirm:true});
+    assert.equal((await ok('ask',{...scope,question:'共享关键词！'})).faq.id,faq.id);
     const evidence=await ok('ask',{...scope,question:'相关证据呢？',keyword:'保留空格'});
     assert.equal(evidence.kind,'evidence');assert.equal(evidence.evidence[0].text,text);
     assert.deepEqual(await ok('ask',{...scope,baseId:b.id,question:'共享关键词？',keyword:'保留空格'}),{kind:'no-answer'});
@@ -75,7 +77,8 @@ test('scoped knowledge prevents cross-space and cross-owner reads, preserves evi
     const restored=new DatabaseSync(path);
     try{
       const [,data]=await send(restored,'/api/scoped-knowledge','local-owner',{action:'browse',...scope});
-      assert.equal(data.faqs[0].answer,'正式答案');assert.equal(data.messages.length,0);
+      const [,answer]=await send(restored,'/api/scoped-knowledge','local-owner',{action:'ask',...scope,question:'共享关键词'});
+      assert.equal(answer.faq.answer,'正式答案');assert.equal(data.messages.length,0);
     }finally{restored.close();}
     const forged=structuredClone(snapshot);
     const faqRow=forged.records.find(x=>x.source_key==='~scope-faq-'+faq.id);

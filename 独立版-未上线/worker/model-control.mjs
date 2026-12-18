@@ -11,7 +11,7 @@ async function modelControlApi(request,env,owner){
   if(!env.DB)fail('数据库尚未就绪。',503);
   const db=env.DB;
   const state=await readModelControl(db,owner);
-  const cloud=cloudDialogueConfig(env);
+  const cloud=env.TWIN_PERSONAL_MODE===true?personalCloudConfig(env):cloudDialogueConfig(env);
   const policy=await governance(db,owner);
   const visible=s=>({...s,cloudStatus:cloud.status,activeModel:cloud.model??null,workspaceEnabled:policy.enabled,
     browserMode:'local-device',evidenceMode:'on-site',externalDefault:false});

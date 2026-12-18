@@ -139,7 +139,7 @@ async function openDialogueProof(trigger,id,line,span){
   try{
     const src=await api('/api/source/'+id);
     if(seq!==dialogueProofSeq)return;
-    const detail=html('p','资料版本 v'+src.rev+(line?' · 第 '+line+' 行':''),'muted');
+    const detail=html('p','资料版本 v'+(src.originalFile?.version??src.rev)+(line?' · 第 '+line+' 行':''),'muted');
     out.replaceChildren(html('h4',src.title),detail);
     const text=line?src.body.split(/\r\n|\n|\r/u)[line-1]:src.dialogue?.user;
     if(typeof text==='string'&&text.length){
@@ -151,6 +151,20 @@ async function openDialogueProof(trigger,id,line,span){
     }else out.append(html('p',line?'没有找到这个行号的原话，不会用其他文字代替。':'此入口没有指定证据行。你可打开完整资料核对。','muted'));
     const full=html('button','在资料库打开完整原文','secondary');full.type='button';
     full.addEventListener('click',()=>void showSource(id,line,span));
+    if(src.originalFile)out.append(originalFileActions(src,false,line));
+    const refs=src.fileLinks??[],local=refs.filter(r=>r.line===line);
+    fileLinkRows(out,src.fileLinkOrigin??src.id,src.originalFile||!local.length?refs:local);
+    if(personalMode&&line&&(src.originalFile||src.source_key?.startsWith('document-')||src.dialogue&&src.rev===1)){
+      out.append(twinButton('纠正项目归属',()=>{
+        const input=$('agent-message');
+        if(input.value.trim()){agentStatus('已保留正在写的消息。可以另发「把来源 #'+id+' 归到项目名项目」。');return;}
+        const prefix='把来源 #'+id+' 归到';
+        input.value=prefix+'项目';
+        input.dispatchEvent(new Event('input'));
+        dismissDialogueProof(false);input.focus();input.setSelectionRange(prefix.length,prefix.length);
+        agentStatus('在“归到”后填入项目名，发送后生效。');
+      }));
+    }
     out.append(full,html('p','查看原话不会修改记忆。','muted'));
   }catch(e){if(seq===dialogueProofSeq)out.replaceChildren(html('p','未能打开这条来源：'+e.message));}
 }
@@ -189,9 +203,10 @@ function openArchiveMapIfNeeded(){
 function setGraphMode(next){
   if(archiveMapMode===next)return;
   archiveMapMode=next;requestId++;
-  if(next==='confirmed'&&$('archive-map-source').getAttribute('aria-busy')==='true')clearArchiveSelection();
+  if(next!=='archive'&&$('archive-map-source').getAttribute('aria-busy')==='true')clearArchiveSelection();
   $('archive-map').hidden=next!=='archive';
-  $('confirmed-map').hidden=next!=='confirmed';
+  $('confirmed-map').hidden=next==='archive';
+  $('confirmed-map').classList.toggle('project-focus',next==='project');
   $('archive-map-mode').setAttribute('aria-pressed',String(next==='archive'));
   $('confirmed-map-mode').setAttribute('aria-pressed',String(next==='confirmed'));
   openArchiveMapIfNeeded();
@@ -217,8 +232,16 @@ if(panes.length&&$('archive-map-mode')){
   window.matchMedia?.('(max-width: 760px)').addEventListener?.('change',()=>{
     collapseArchiveIndex();placeArchiveEvidence();
   });
-  $('archive-map-mode').addEventListener('click',()=>setGraphMode('archive'));
-  $('confirmed-map-mode').addEventListener('click',()=>setGraphMode('confirmed'));
+  for(const mode of ['archive','confirmed']){
+    $(mode+'-map-mode').addEventListener('click',()=>{
+      if(archiveMapMode==='project'){
+        graphLens=null;
+        window.dispatchEvent(new CustomEvent('twin:project-graph-clear'));
+        render();
+      }
+      setGraphMode(mode);
+    });
+  }
   $('archive-map-back').addEventListener('click',()=>{const selected=archiveSelected;requestId++;clearArchiveSelection();selected?.focus();});
   $('archive-map-search').addEventListener('submit',e=>{
     e.preventDefault();
@@ -367,6 +390,134 @@ function graphProofButton(row){
   return sourceButton(row.title+' · v'+row.rev+' · 第 '+row.line_no+' 行'+(state?' · '+state:'')+(row.active?'':'（历史）'),
     row.version_id,row.line_no,row.span,row);
 }
+function fileDownload(source,version){
+  const link=html('a','下载原文件 v'+version,'action-link secondary');
+  link.href='/api/original-file/'+source+'/download';
+  return link;
+}
+function fileLinkDraft(text){
+  const input=$('agent-message');
+  if(input.value.trim()&&input.value!==text&&!window.confirm('替换当前未发送的草稿？'))return;
+  goToWorkbench('agent');
+  input.value=text;input.dispatchEvent(new Event('input'));input.focus();
+}
+function fileLinkRows(area,source,items){
+  const methods={sha256:'原件校验值匹配',text:'原文匹配',size:'文件名和大小匹配',project:'文件名和项目匹配',name:'按文件名关联，未核验内容',manual:'你指定的原件'};
+  for(const item of items??[]){
+    const row=html('div','','file-link');
+    if(item.source!==source){
+      row.append(sourceButton((item.kind==='document'?'查看早期文字':'回到原消息')+' · '+item.title+' · 第 '+item.line+' 行',item.source,item.line));
+    }else if(item.target){
+      row.append(html('small','缺件 #'+item.id+' · '+methods[item.method],'muted'),
+        sourceButton(item.file+' · v'+item.version+(item.page?' · 第 '+item.page+' 页':''),item.target,1),
+        fileDownload(item.target,item.version));
+      if(item.kind==='attachment')row.append(twinButton('解除关联',()=>fileLinkDraft('取消缺件 #'+item.id+' 的关联')));
+    }else{
+      row.append(html('span','缺件 #'+item.id+' · '+(item.expected||'未记录附件名')+' · 待补原件'));
+      if(item.kind==='attachment')row.append(twinButton('指定刚上传的文件',()=>fileLinkDraft('把刚上传的文件关联到缺件 #'+item.id)));
+    }
+    area.append(row);
+  }
+}
+function originalFileActions(source,manage=false,line){
+  const item=source.originalFile,section=html('section','','original-file');
+  const word=/\.docx$/iu.test(item.name);
+  const figure=word?Number(/^\[本机 OCR · Word 图 (\d+)/u.exec(source.title)?.[1]):0;
+  if(item.supplement)section.append(sourceButton('查看本版本补齐的正文',item.supplement,1));
+  if(item.sheet||item.innerSheet){
+    const cell=item.cells[line-1];
+    section.append(html('strong',(item.innerSheet?'内表「':'工作表「')+(item.innerSheet??item.sheet)+'」'+(cell?' · '+cell.ref:'')));
+    if(cell)section.append(html('p',(cell.value?(cell.converted?'转换后值 ':'文件值 ')+cell.value:'没有缓存值')+(cell.formula?' · 公式 ='+cell.formula:'')+
+      (cell.spillFrom?' · 数组输出来自 '+cell.spillFrom:'')+(cell.heading?' · 表头见 '+cell.heading:'')));
+    if(cell?.calc){
+      const calc=cell.calc;
+      section.append(html('p',calc.issue?'未复算 · '+calc.issue:
+        '本机复算 '+calc.result+(calc.mismatch?(cell.converted?' · 与转换后值不一致':' · 与文件保存值不一致，已保留原值'):'')));
+      if(calc.binding)section.append(html('p',calc.binding,'muted'));
+      if(calc.steps?.length)section.append(html('p',calc.steps.join('，')));
+      if(calc.inputs.length)section.append(html('p','引用 '+calc.inputs.slice(0,8).join('、')+
+        (calc.inputs.length>8||calc.truncated?' 等':'')+'。可在聊天中追问“这个数字怎么算出来的？”','muted'));
+    }
+  }
+  const visual=item.visual;
+  if(visual)section.append(html('strong',(visual.sheet?'工作表 ':'')+visual.label+(visual.refs?.[line-1]?' · '+visual.refs[line-1]:'')));
+  const pdf=item.page&&/\.pdf$/iu.test(item.name);
+  section.append(html('p',item.name+' · v'+item.version+(item.current?' · 当前版本':' · 历史版本')+
+    (item.page?(word?' · Word 分页标记第 ':/\.doc$/iu.test(item.name)?' · 本机排版第 ':/\.pptx?$/iu.test(item.name)?' · 幻灯片第 ':' · 原文件第 ')+item.page+' 页':'')+
+    (figure?' · Word 图 '+figure:'')),fileDownload(source.id,item.version));
+  if(pdf||figure||visual?.digest||/\.(?:png|jpe?g)$/iu.test(item.name)){
+    const label=visual?visual.label:pdf?'原件第 '+item.page+' 页':figure?'Word 图 '+figure:'原图';
+    const preview=html('details','','original-preview'),out=html('div','');
+    preview.append(html('summary','预览'+label),out);
+    section.append(preview);
+    let loading=false;
+    preview.addEventListener('toggle',async()=>{
+      if(!preview.open||loading||out.querySelector('canvas'))return;
+      loading=true;out.textContent='正在打开 v'+item.version+'…';
+      try{
+        const res=await fetch('/api/original-file/'+source.id+(visual?'/figure':'/download'),{cache:'no-store'});
+        if(!res.ok||!preview.isConnected)throw Error();
+        const file=await res.blob();
+        const canvas=pdf?await (await import('/pdf/text.mjs')).previewPdfPage(file,item.page):
+          await (await import('/materials.mjs')).previewOriginalImage(file,figure);
+        canvas.setAttribute('aria-label',item.name+' v'+item.version+' '+label);
+        if(preview.isConnected)out.replaceChildren(canvas);
+      }catch{out.textContent='无法预览这一版，请下载原文件核对。';}
+      finally{loading=false;}
+    });
+  }
+  if(item.projects?.length)section.append(html('p','项目 '+item.projects.join('、'),'muted'));
+  if(!manage)return section;
+  const details=html('details',''),summary=html('summary','文件版本记录'),list=html('ul',''),status=html('p','');
+  const more=html('button','更早的版本','secondary');more.type='button';more.hidden=true;
+  status.setAttribute('role','status');
+  details.append(summary,status,list,more);section.append(details);
+  let next=null,expected=null,busy=false;
+  async function read(before=null){
+    if(busy)return;
+    busy=true;more.disabled=true;
+    try{
+      const data=await api('/api/original-file/'+source.id+'/versions'+(before?'?before='+before:''));
+      if(!details.isConnected)return;
+      if(!before){
+        expected=data.versions.find(version=>version.current)?.version;
+        list.replaceChildren();
+      }
+      for(const version of data.versions){
+        const row=html('li','');
+        row.append(html('span','v'+version.version+(version.current?' · 当前':'')+(version.enriched?' · 自动补识别':'')+' · '+
+          (version.change?'变更 '+version.change.date:version.conflict?'变更日期待核对':'实际变更时间未知')+
+          (version.modifiedAt?' · 文件修改 '+new Date(version.modifiedAt).toLocaleString('zh-CN'):'')+
+          ' · 入库 '+new Date(version.createdAt).toLocaleString('zh-CN')+' '),fileDownload(version.source,version.version),
+          sourceButton('查看这一版的文字',version.source));
+        if(expected&&expected>1)row.append(twinButton(version.current?'与上一版比较':'与当前版比较',()=>{
+          const input=$('agent-message');
+          goToWorkbench('agent');
+          if(!input.value.trim()){
+            input.value='对比来源 #'+version.source+' 的 v'+(version.current?expected-1:version.version)+' 和 v'+expected;
+            input.dispatchEvent(new Event('input'));
+          }
+          input.focus();
+        }));
+        if(!version.current&&expected)row.append(twinButton('以此版本继续使用',async()=>{
+          if(!window.confirm('将 v'+version.version+' 另存为新的当前版本？已有版本仍可查阅。'))return;
+          try{
+            const saved=await api('/api/original-file/'+version.source+'/activate',{method:'POST',
+              headers:{'Content-Type':'application/json'},body:JSON.stringify({id:crypto.randomUUID(),expected,confirm:true})});
+            await refresh();
+            await showSource(saved.id);
+          }catch(error){status.textContent=error.message;}
+        }));
+        list.append(row);
+      }
+      next=data.next;more.hidden=!next;
+    }catch(error){status.textContent=error.message;}
+    finally{more.disabled=false;busy=false;}
+  }
+  details.addEventListener('toggle',()=>{if(details.open)void read();});
+  more.addEventListener('click',()=>void read(next));
+  return section;
+}
 function activate(el,label,onSelect) {
   el.setAttribute('tabindex','0'); el.setAttribute('role','button'); el.setAttribute('aria-label',label);
   el.addEventListener('click',onSelect);
@@ -390,7 +541,7 @@ function render() {
     groups.get(k).push(row);
   }
   $('empty').hidden=nodes.size>0;
-  $('counts').textContent=(graphLens?'当前查询 · ':local?'「'+local.title+'」的一层关系 · ':'')+nodes.size+' 个节点 · '+groups.size+' 种关系'+
+  $('counts').textContent=(graphLens?.project?'「'+graphLens.project+'」项目 · ':graphLens?'当前查询 · ':local?'「'+local.title+'」的一层关系 · ':'')+nodes.size+' 个节点 · '+groups.size+' 种关系'+
     (!graphLens&&graph.truncated?' · 仅显示最近的 240 条证据':'');
   const n=nodes.size, W=820, H=n>14?Math.max(365, Math.ceil(n/4)*78):390;
   svg.setAttribute('viewBox','0 0 '+W+' '+H);
@@ -483,7 +634,9 @@ async function showSource(id,line,span,graphEvidence,inGraph=Boolean(graphEviden
       panel.replaceChildren(html('h4',s.title));
       context.append(html('summary','查看档案原文与资料操作'));
       context.append(html('p','资料版本 v'+s.rev+' · '+new Date(s.created_at).toLocaleString('zh-CN'),'muted'));
-    }else panel.replaceChildren(html('h2',s.title),html('p','版本 v'+s.rev+' · 入库 '+new Date(s.created_at).toLocaleString('zh-CN'),'muted'));
+    }else panel.replaceChildren(html('h2',s.title),html('p','版本 v'+(s.originalFile?.version??s.rev)+' · 入库 '+new Date(s.created_at).toLocaleString('zh-CN'),'muted'));
+    if(s.originalFile)panel.append(originalFileActions(s,!inGraph,line));
+    if(!archived)fileLinkRows(panel,s.fileLinkOrigin??s.id,s.fileLinks);
     if(graphEvidence)panel.append(html('p','图谱关系：'+graphEvidence.subject+' → '+graphEvidence.relation+' → '+graphEvidence.object+
       ' · 关系版本 v'+graphEvidence.rev+'（'+(graphEvidence.active?'当前':'历史，不是当前关系')+'）','muted'));
     const state=graphMemoryLabels.get(graphEvidence?.memory_state);
@@ -493,7 +646,7 @@ async function showSource(id,line,span,graphEvidence,inGraph=Boolean(graphEviden
       const hasReferences=s.archiveAttachments===true;
       if(s.archiveFormat==='raw-only')context.append(html('p','旧版档案没有独立的说话人索引，仅供查阅原文。重新导入原始导出文件后，新版可按说话人引用和提议记忆。','muted'));
       context.append(html('p',hasReferences?
-        '这份记录只有文本和附件引用，没有图片、音频或文件本体。需要核对时，请用标题和消息时间查找原聊天。':
+        (s.fileLinks?.some(x=>x.target)?'以下消息保留了导入时的附件标记，后来关联的原件单独列出。':'此档案只保留聊天文字和附件引用。可直接导入缺失的原件。'):
         '这份记录只导入了文字。附件覆盖未知，不代表原聊天没有附件。','muted'));
     }
     if(s.manualSupplement){
@@ -518,6 +671,8 @@ async function showSource(id,line,span,graphEvidence,inGraph=Boolean(graphEviden
     }else if(s.dialogue){
       context.append(html('strong','你的原话'),html('pre',s.dialogue.user));
       if(s.dialogue.reply)context.append(html('strong','分身回复'),html('pre',s.dialogue.reply));
+      if(s.dialogue.chatSkill)context.append(chatSkillCard(s.dialogue.chatSkill));
+      if(s.dialogue.externalLookup)context.append(chatLookupCard(s.id,s.dialogue.externalLookup));
     }else if(archived){
       const transcript=html('div','','archive-transcript');
       const addMessage=(record,target)=>{
@@ -526,7 +681,9 @@ async function showSource(id,line,span,graphEvidence,inGraph=Boolean(graphEviden
         const branch=record.branch==='alternate'?' · 其他分支':record.branch==='unknown'?' · 分支未知':'';
         const message=html('article','','archive-transcript-message');
         message.append(html('strong',kind),html('p',when+branch+(record.split?' · 分段记录':''),'muted'),html('pre',record.text));
-        if(record.attachmentCoverage==='omitted')message.append(html('p','附件未导入。','muted'));
+        const links=s.fileLinks?.filter(x=>x.line===record.line);
+        if(links?.length)fileLinkRows(message,s.id,links);
+        else if(record.attachmentCoverage==='omitted')message.append(html('p','附件未导入。','muted'));
         target.append(message);
       };
       for(const record of archived.slice(0,6))addMessage(record,transcript);
@@ -549,7 +706,7 @@ async function showSource(id,line,span,graphEvidence,inGraph=Boolean(graphEviden
     context.append(info);
     const b=html('button','以此版本为基础编辑','secondary');
     b.addEventListener('click',()=>{goToWorkbench('note-entry');$('key').value=s.source_key;$('title').value=s.title;$('body').value=s.body;clearCandidates();$('body').focus();});
-    if(!s.source_key.startsWith('archive-')&&!s.manualSupplement&&!s.source_key.startsWith('recovered-'))context.append(b);
+    if(!s.originalFile&&!s.source_key.startsWith('archive-')&&!s.manualSupplement&&!s.source_key.startsWith('recovered-'))context.append(b);
     const proposeMemory=html('button','从这份原文提议记忆','secondary');
     proposeMemory.type='button';proposeMemory.addEventListener('click',()=>reviewSourceMemory(s));
     if(s.archiveFormat!=='raw-only'&&((!s.source_key.startsWith('~')&&!s.source_key.startsWith('document-'))||s.source_key.startsWith('~dialogue-')))context.append(proposeMemory);
@@ -557,7 +714,9 @@ async function showSource(id,line,span,graphEvidence,inGraph=Boolean(graphEviden
       context.append(twinButton('为这份资料创建版本迁移题',()=>authorTransfer(s.id,line)));
     const remove=html('button','删除这份资料…','danger');
     remove.addEventListener('click',async ()=>{
-      if(!window.confirm('从知识库删除这份资料的全部版本、原文及图谱关系？关联记忆和自测记录也会删除，旧记忆可能成为当前版本。已知的自动摘录不再显示；你手动复制的文字、模型自由回复和已下载备份不受影响。此操作在知识库内不可撤销，托管系统的恢复记录可能暂时保留。'))return;
+      const warning=s.originalFile?'删除这份文件的全部版本和原文件？相关引用、Wiki 摘录和图谱关系将撤下。已下载的备份仍会保留。':
+        '从知识库删除这份资料的全部版本、原文及图谱关系？关联记忆和自测记录也会删除，旧记忆可能成为当前版本。已知的自动摘录不再显示；你手动复制的文字、模型自由回复和已下载备份不受影响。此操作在知识库内不可撤销，托管系统的恢复记录可能暂时保留。';
+      if(!window.confirm(warning))return;
       remove.disabled=true;
       try{
         const r=await api('/api/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,confirm:true})});
@@ -598,7 +757,17 @@ async function refresh(){
     $('graph-explore-status').textContent='已刷新图谱，请重新查询邻居或路径。';}
   panel.textContent='点击节点或连线查看证据。';
   render();
+  if(personalMode)window.dispatchEvent(new CustomEvent('twin:projects-changed'));
 }
+if(personalMode)window.addEventListener('twin:project-graph',event=>{
+  const selected=event.detail;
+  if(!selected&&archiveMapMode!=='project')return;
+  setGraphMode(selected?'project':'archive');
+  graphLens=selected?{...selected,anchor:selected.project}:null;
+  requestId++;
+  panel.textContent='点击节点或连线查看原文。';
+  render();
+});
 $('history').addEventListener('change',()=>refresh().catch(e=>status(e.message,true)));
 function showGraphMatches(result,field){
   if(!result.length)return;
@@ -780,7 +949,11 @@ $('clear-search').addEventListener('click',()=>{
   $('clear-search').hidden=true;$('results-title').textContent='最近入库';
   dismissLibraryProof(false);renderLibraryRows();
 });
-refresh().catch(e=>status(e.message,true));
+refresh().then(()=>{
+  if(!personalMode||location.hash!=='#source-detail')return;
+  const params=new URLSearchParams(location.search),id=Number(params.get('source')),line=Number(params.get('line'));
+  if(Number.isSafeInteger(id)&&id>0&&Number.isSafeInteger(line)&&line>0)void showSource(id,line);
+}).catch(e=>status(e.message,true));
 
 let checkedChats=[], importBusy=false, stopImport=false, archiveCoverage=null, archiveResult=null;
 const archiveReviewReceipts=new Map(); // Page-local, only for explicitly acknowledged current parts.
@@ -801,7 +974,7 @@ function paintArchiveReceipt(){
   panel.append(html('p','选择 '+n.selectedFiles+' 个文件 · 识别 '+n.recognizedParts+' 个聊天 JSON · 成功读取 '+n.readParts+' 个'+
     (n.failedFiles?' · '+n.failedFiles+' 个选择文件无法读取':'')+(n.failedParts?' · '+n.failedParts+' 个聊天 JSON 未读通':'')+(n.unreadableEntries?' · '+n.unreadableEntries+' 段对话结构无法读取':'')+(n.numberedParts.length?' · 已读取的分卷编号：'+n.numberedParts.slice(0,24).join('、')+(n.numberedParts.length>24?' 等':''):'')+'。'));
   panel.append(html('p','可供选择 '+n.conversations+' 段，其中标注归档 '+n.archivedConversations+' 段；'+n.visibleMessages+' 条可见消息：当前分支 '+n.currentMessages+'、其他分支 '+n.alternateMessages+'、分支未知 '+n.unknownBranchMessages+'。'));
-  panel.append(html('p','重复条目 '+n.duplicateEntries+'；同 ID 有冲突的对话 '+n.conflictingConversations+'（未列入导入）；无可见内容 '+n.emptyEntries+'。附件仅标记，未导入文件本体；'+n.attachmentReferenceMessages+' 条有附件引用，其他 '+n.attachmentUnknownMessages+' 条覆盖未知。'));
+  panel.append(html('p','重复条目 '+n.duplicateEntries+'；同 ID 有冲突的对话 '+n.conflictingConversations+'（未列入导入）；无可见内容 '+n.emptyEntries+'。附件只保存引用信息，未导入文件本体；'+n.attachmentReferenceMessages+' 条有附件引用，其他 '+n.attachmentUnknownMessages+' 条覆盖未知。'));
   panel.append(html('p','这是本次选择文件的范围，不代表整个账号，也不能确认所有分卷都齐全。','muted'));
   if(archiveResult){
     const r=archiveResult,label={running:'进行中',complete:'所选已处理',stopped:'已停止',failed:'未完成'}[r.status];
@@ -942,7 +1115,7 @@ inspectButton.addEventListener('click',async ()=>{
       if(hints.codes.length){box.disabled=true;flagged++;}
       line.append(html('strong',hints.titleFlagged?'（标题疑似含凭证，已隐藏）':chat.title),html('small',[
         chat.provider,chat.archived?'已归档':'未标注归档',chat.created?.slice(0,10),chat.messages.length+' 条消息',
-        referencedMessages?referencedMessages+' 条有非文本引用，仅导入文字与标记':'仅导入文字，附件覆盖未知'
+        referencedMessages?referencedMessages+' 条有非文本引用，仅导入文字及附件线索':'仅导入文字，附件覆盖未知'
       ].filter(Boolean).join(' · ')));
       if(hints.codes.length)line.append(html('small','疑似含'+hints.codes.map(k=>hintLabels[k]).join('、')+'。'));
       row.append(box,line);
@@ -981,38 +1154,136 @@ stopButton.addEventListener('click',()=>{stopImport=true;stopButton.disabled=tru
 
 const documentsInput=$('document-files'), documentsPreview=$('document-preview'), documentsSave=$('document-save');
 let documentRows=[],documentBusy=false,documentRevision=0;
+if(personalMode)documentsInput.accept+=',.png,.jpg,.jpeg,.doc,.xls,.xlsx,.ppt,.pptx';
+// Status only. Checking and indexing continue when no browser is open.
+if(personalMode&&$('file-checks')){
+  const area=$('file-checks');
+  let timer,busy=false,updated;
+  async function checkProgress(){
+    clearTimeout(timer);
+    if(busy||document.hidden)return;
+    busy=true;
+    try{
+      const [data,gaps]=await Promise.all([api('/api/documents/checks'),api('/api/documents/missing')]);
+      area.replaceChildren();
+      area.hidden=!data.total&&!data.paused&&!gaps.total;
+      if(data.paused){area.append(html('p','已暂停原件补识别。','muted'));return;}
+      const notes=['原件检查 '+data.checked+' / '+data.total,'已补齐 '+data.updated+' 份'];
+      if(data.pending)notes.push('后台处理中');
+      if(data.retry)notes.push(data.retry+' 份稍后自动重试');
+      if(data.review)notes.push(data.review+' 份有识别不确定的文字');
+      if(data.withheld)notes.push(data.withheld+' 份未自动采用');
+      if(data.total)area.append(html('p',notes.join(' · '),'muted'));
+      if(gaps.total){
+        const list=html('details','','file-gaps');
+        list.append(html('summary','历史原件和附件 · 待补 '+gaps.missing+' 项 · 已关联 '+gaps.linked+' 项'));
+        list.append(html('p','直接导入原文件，系统会自动查找匹配。没有明确线索的附件可以在聊天中指定。','muted'));
+        const rows=html('div',''),more=twinButton('查看更多',()=>void load());
+        let linked=false,offset=0,loading=false;
+        function show(batch){
+          for(const item of batch.items){
+            const entry=html('section','');
+            entry.append(sourceButton(item.title+' · 第 '+item.line+' 行',item.source,item.line));
+            fileLinkRows(entry,item.source,[item]);rows.append(entry);
+          }
+          offset+=batch.items.length;more.hidden=offset>=(linked?batch.linked:batch.missing);
+        }
+        async function load(select){
+          if(loading)return;
+          loading=true;
+          if(select!==undefined){linked=select;offset=0;rows.replaceChildren();}
+          try{show(await api('/api/documents/missing?linked='+Number(linked)+'&offset='+offset));}
+          catch{rows.append(html('p','请重新打开资料库查看。'));}
+          finally{loading=false;}
+        }
+        list.append(twinButton('待补原件',()=>void load(false)),twinButton('已关联原件',()=>void load(true)),rows,more);
+        show(gaps);area.append(list);
+        if(!gaps.missing)list.addEventListener('toggle',()=>{if(list.open&&!rows.children.length)void load(true);},{once:true});
+      }
+      for(const item of data.attention){
+        const label={sensitive:'疑似凭证',review:'核对识别结果',limited:'检查原文件'}[item.state];
+        const row=html('div','','actions');
+        row.append(sourceButton('来源 '+item.source,item.source));
+        if(item.state!=='limited')row.append(twinButton(label,async()=>{
+          if(documentBusy)return;
+          if(documentRows.some(r=>!r.saved)&&!window.confirm('导入区还有未保存的预览。切换到这份原件？'))return;
+          try{
+            const {originalFile}=await api('/api/source/'+item.source);
+            const res=await fetch('/api/original-file/'+item.source+'/download',{cache:'no-store'});
+            if(!res.ok||!originalFile?.current)throw Error();
+            const file=new File([await res.blob()],originalFile.name);
+            goToWorkbench('document-import');
+            await inspectDocuments(false,{file,source:item.source});
+          }catch{row.append(html('span','原件已变化，请重新打开资料库。'));}
+        }));
+        else row.append(html('span','文件格式或大小超出自动识别范围。'));
+        area.append(row);
+      }
+      const changed=updated!==undefined&&data.updated!==updated;
+      updated=data.updated;
+      if(changed)await refresh();
+      if(data.pending||data.retry)timer=setTimeout(checkProgress,data.pending?3000:30000);
+    }catch{area.hidden=true;}
+    finally{busy=false;}
+  }
+  window.addEventListener('hashchange',()=>{if(location.hash==='#reference-library')void checkProgress();});
+  document.addEventListener('visibilitychange',checkProgress);
+  window.addEventListener('twin:projects-changed',checkProgress);
+  void checkProgress();
+}
+async function recognizeDocument(file,pages){
+  const form=new FormData();
+  form.set('file',file);
+  form.set('document',JSON.stringify({pages}));
+  documentStatus('正在本机识别 '+pages.length+' 页，保存时会保留原件和页码。');
+  return api('/api/documents/ocr',{method:'POST',body:form});
+}
 function selectedDocuments(){
   return documentRows.flatMap(row=>{
-    if(row.data.hints.codes.length&&!row.allow?.checked)return [];
+    if(row.saved||row.data.hints.codes.length&&!row.allow?.checked)return [];
+    if(row.review.some(item=>!item.confirm.checked||item.edits.some(edit=>!edit.value.trim())))return [];
     const parts=row.pages?row.pages.filter(p=>p.box.checked).flatMap(p=>p.parts):row.box.checked?row.data.parts:[];
-    return parts.length?[{parts}]:[];
+    return parts.length||row.box.checked&&row.data.rawOnly?[{parts,row}]:[];
   });
 }
-function documentSelection(){documentsSave.disabled=documentBusy||!selectedDocuments().length;}
+function documentSelection(){
+  documentsSave.disabled=documentBusy||!selectedDocuments().length;
+  $('document-auto-import').disabled=documentBusy||!documentsInput.files.length;
+}
 function documentStatus(text){$('document-status').textContent=text;}
 documentsInput.addEventListener('change',()=>{
   documentRevision++;documentRows=[];documentsPreview.replaceChildren();documentStatus('');documentSelection();
 });
-$('document-inspect').addEventListener('click',async()=>{
+async function inspectDocuments(autoImport,stored=null){
   if(documentBusy)return;
-  const files=[...documentsInput.files],revision=++documentRevision;
+  const files=stored?[stored.file]:[...documentsInput.files],revision=++documentRevision;
   documentRows=[];documentsPreview.replaceChildren();documentSelection();
   if(!files.length){documentStatus('请先选择文件。');return;}
   if(files.length>12||files.reduce((n,f)=>n+f.size,0)>12*1024*1024){documentStatus('每批最多 12 个文件、总计 12 MB。');return;}
   documentBusy=true;documentsInput.disabled=$('document-inspect').disabled=true;
-  documentStatus('正在本机处理文件，还没有上传内容。');
+  documentStatus('正在本机处理文件。');
   try{
     const {inspectMaterial}=await import('/materials.mjs');
     let failed=0;
     for(const [i,file] of files.entries()){
       if(revision!==documentRevision)return;
       try{
-        const data=await inspectMaterial(file,{readPDF:async f=>(await import('/pdf/text.mjs')).extractPDF(f)});
+        const data=await inspectMaterial(file,{keepWithoutText:personalMode,readOffice:personalMode?previewOffice:null,readOCR:personalMode?recognizeDocument:null,readPDF:async f=>(await import('/pdf/text.mjs')).extractPDF(f,personalMode)});
         const section=html('div','','twin-result'), row=html('label',data.hints.titleFlagged?'第 '+(i+1)+' 个文件（标题隐藏）':data.name);
         const box=document.createElement('input');box.type='checkbox';box.disabled=!!data.hints.codes.length;row.prepend(box);
+        const scan=data.recognition,review=[];
+        box.checked=autoImport&&!box.disabled&&!data.ocr&&!scan?.error;
         section.append(data.ocr?html('strong',row.textContent):row,html('p',data.label+' · '+data.length+' 字符 · '+data.parts.length+' 段'));
         if(data.pdf)section.append(html('p','PDF 共 '+data.pdf.total+' 页。'+(data.pdf.skipped.length?
-          '没有提取到文字的页码：'+data.pdf.skipped.join('、')+'。':'')+'只保存提取文字和页码，不保存 PDF 文件或图片。','muted'));
+          '没有提取到文字的页码：'+data.pdf.skipped.join('、')+'。':'')+(personalMode?'原文件和已提取的页码会一并保留。':
+          '只保存提取文字和页码。'),'muted'));
+        if(scan?.error)section.append(html('p',scan.error+' 仍可手动勾选，保存原件和已有文字。'));
+        if(scan?.pages.length)section.append(html('p',scan.engine+(scan.word?' 已补充 Word 图 '+scan.pages.join('、')+' 的文字。':' 已识别第 '+scan.pages.join('、')+' 页。')+
+          (scan.review.length?'请核对下方文字，确认后保存这份文件。':'引用时可打开对应版本的原件。'),'muted'));
+        if(data.visuals)section.append(html('p','已补充 '+data.visuals+' 处图片或图表文字，可从回答定位到原件。','muted'));
+        if(data.officeState==='retry')section.append(html('p','部分插图或对象暂时无法识别，保存后将自动重试。','muted'));
+        if(data.officeState==='review')section.append(html('p','部分插图或对象无法完整读取，只采用已核实的文字。','muted'));
+        if(data.rawOnly)section.append(html('p','可保存原文件。此版本没有可用于问答的正文。','muted'));
         if(data.ocr)section.append(html('p','本机 OCR 生成，可能有错字。原文件 '+data.ocr.total+' 页，只处理了第 '+data.ocr.requested.join('、')+' 页。'+
           (data.ocr.skipped.length?'未识别出文字的页：'+data.ocr.skipped.join('、')+'。':'')+'请逐页展开核对，再勾选要保存的页。'+(data.ocr.language?' 识别语言：'+data.ocr.language+'。':''),'muted'));
         let allow;
@@ -1021,6 +1292,25 @@ $('document-inspect').addEventListener('click',async()=>{
           allow=document.createElement('input');allow.type='checkbox';warning.prepend(allow);section.append(warning);
         }else if(!data.ocr){
           const details=html('details','');details.append(html('summary','预览开头（仅本机）'),html('pre',data.head));section.append(details);
+        }
+        for(const page of scan?.review??[]){
+          const panel=html('div','','scan-review');
+          const location=scan.word?'Word 图 '+page:'第 '+page+' 页';
+          panel.append(html('strong',location+'识别不确定，请核对或修改文字'));
+          const edits=data.parts.filter(part=>part.ocrPage===page).map((part,index)=>{
+            const input=document.createElement('textarea');
+            const original=part.body;
+            input.rows=5;input.maxLength=20000;input.value=original;
+            input.setAttribute('aria-label',location+'识别文字 '+(index+1));
+            input.addEventListener('input',()=>{part.body=input.value;part.corrected=input.value!==original;confirm.checked=false;documentSelection();});
+            panel.append(input);
+            return input;
+          });
+          const label=html('label','已核对'+location),confirm=document.createElement('input');
+          confirm.type='checkbox';
+          confirm.addEventListener('change',()=>{if(confirm.checked)box.checked=true;documentSelection();});
+          label.prepend(confirm);panel.append(label);section.append(panel);
+          review.push({panel,confirm,edits});
         }
         const pages=data.ocr?.pages.map(p=>{
           const details=html('details',''),words=html('pre',p.parts.map(r=>r.body).join(''));
@@ -1032,34 +1322,87 @@ $('document-inspect').addEventListener('click',async()=>{
         });
         const configure=()=>{
           box.disabled=!!allow&&!allow.checked;if(box.disabled)box.checked=false;
+          for(const item of review){item.panel.hidden=box.disabled;if(box.disabled)item.confirm.checked=false;}
           for(const p of pages??[]){p.box.disabled=box.disabled;p.details.hidden=box.disabled;if(box.disabled){p.box.checked=false;p.details.open=false;}}
           documentSelection();
         };
         if(allow)allow.addEventListener('change',configure);
-        box.addEventListener('change',documentSelection);documentRows.push({data,box,allow,pages});configure();documentsPreview.append(section);
+        const receipt=html('div','');
+        section.append(receipt);
+        box.addEventListener('change',documentSelection);
+        documentRows.push({data,file,basedOn:stored?.source,id:crypto.randomUUID(),receipt,box,allow,pages,review});configure();documentsPreview.append(section);
       }catch(e){
         failed++;documentsPreview.append(html('p','第 '+(i+1)+' 个文件：'+e.message));
       }
     }
-    documentStatus('可核对 '+documentRows.length+' 个文件'+(failed?'，未能读取 '+failed+' 个':'')+'。未上传，筛查不能保证没有敏感信息。');
+    const waiting=documentRows.filter(row=>row.allow||row.pages||row.review.length||row.data.recognition?.error).length;
+    if(autoImport&&selectedDocuments().length)await saveDocuments(selectedDocuments(),waiting,failed);
+    else documentStatus('可核对 '+documentRows.length+' 个文件'+(failed?'，未能读取 '+failed+' 个':'')+
+      (waiting?'。请查看标记项，再点「保存勾选的资料」。':'。尚未导入。'));
   }catch{documentStatus('资料解析器没有加载，请刷新后重试。');}
   finally{documentBusy=false;documentsInput.disabled=$('document-inspect').disabled=false;documentSelection();}
-});
-documentsSave.addEventListener('click',async()=>{
-  if(documentBusy)return;
-  const selection=selectedDocuments();if(!selection.length)return;
-  documentBusy=true;documentsInput.disabled=$('document-inspect').disabled=true;documentSelection();
-  let saved=0,skipped=0;
+}
+$('document-inspect').addEventListener('click',()=>void inspectDocuments(false));
+$('document-auto-import').addEventListener('click',()=>void inspectDocuments(true));
+if(personalMode){
+  const target=$('document-drop');
+  target.addEventListener('dragover',event=>{
+    if(!event.dataTransfer.types.includes('Files'))return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect=documentBusy?'none':'copy';
+    if(!documentBusy)target.classList.add('is-dragging');
+  });
+  target.addEventListener('dragleave',()=>target.classList.remove('is-dragging'));
+  target.addEventListener('drop',event=>{
+    target.classList.remove('is-dragging');
+    if(!event.dataTransfer.types.includes('Files'))return;
+    event.preventDefault();
+    if(documentBusy||!event.dataTransfer.files.length)return;
+    documentsInput.files=event.dataTransfer.files;
+    void inspectDocuments(true);
+  });
+}
+
+async function previewOffice(file){
+  const form=new FormData();
+  form.set('file',file);form.set('document','{}');
+  return api('/api/documents/office',{method:'POST',body:form});
+}
+async function saveDocuments(selection,waiting=0,failed=0){
+  let saved=0,skipped=0,savedFiles=0;
   try{
-    for(const {parts} of selection){
+    for(const {parts,row} of selection){
+      if(personalMode&&!row.data.ocr){
+        const form=new FormData();
+        form.set('file',row.file);
+        form.set('document',JSON.stringify({id:row.id,basedOn:row.basedOn,lastModified:row.basedOn?undefined:row.file.lastModified,checked:!row.data.recognition?.error,confirm:true,allowSensitive:row.allow?.checked===true,
+          office:!!row.data.office,parts:row.data.office?[]:parts.map((note,index)=>({title:note.title,body:note.body,position:index+1,
+            ...(note.ocrPage?{recognized:true,corrected:note.corrected===true}:{}),
+            page:note.wordPage??(Number(/-p(\d{3})-\d{3}$/u.exec(note.source)?.[1])||null)}))}));
+        const r=await api('/api/documents/original',{method:'POST',body:form});
+        if(r.unchanged)skipped++;
+        else{saved+=parts.length;savedFiles++;}
+        row.saved=true;row.box.disabled=true;if(row.allow)row.allow.disabled=true;
+        for(const {edits,confirm} of row.review){confirm.disabled=true;for(const edit of edits)edit.readOnly=true;}
+        row.receipt.replaceChildren(sourceButton((r.unchanged?'已保存过 · ':'已保存 · ')+'v'+r.version+
+          (r.projects?.length?' · '+r.projects.join('、'):''),r.id));
+        continue;
+      }
       for(const note of parts){
         const r=await api('/api/documents/import',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...note,confirm:true})});
         if(r.unchanged)skipped++;else saved++;
       }
     }
-    documentStatus('已保存 '+saved+' 段文字，跳过重复 '+skipped+' 段。可立即在资料或认知工作台搜索。');
+    documentStatus((personalMode?'已保存 '+savedFiles+' 份原文件、':'已保存 ')+saved+' 段文字，跳过重复 '+skipped+' 项。'+(waiting?' '+waiting+' 个文件待核对。':'')+
+      (failed?' '+failed+' 个文件未能读取。':'')+(saved?' 已保存的文字可在对话中查询。':''));
     await refresh();
-  }catch(e){documentStatus('导入暂停，已确认保存 '+saved+' 段。'+e.message+' 可以按相同选择重试。');}
+  }catch(e){documentStatus('导入暂停，已确认保存 '+savedFiles+' 份原文件、'+saved+' 段文字。'+e.message+' 可以按相同选择重试。');}
+}
+documentsSave.addEventListener('click',async()=>{
+  if(documentBusy)return;
+  const selection=selectedDocuments();if(!selection.length)return;
+  documentBusy=true;documentsInput.disabled=$('document-inspect').disabled=true;documentSelection();
+  try{await saveDocuments(selection);}
   finally{documentBusy=false;documentsInput.disabled=$('document-inspect').disabled=false;documentSelection();}
 });
 
@@ -1702,6 +2045,149 @@ function trialApprove(turn,entry){
     }catch(e){status.replaceChildren(html('p',e.message));}
   }),status);
 }
+function chatSkillCard(skill){
+  const section=html('section','','chat-tool-card');
+  const labels={applied:'已运行',list:'可用',checklist:'已载入步骤',missing:'未找到',
+    'needs-topic':'待提供主题','no-evidence':'暂无可核对原文'};
+  section.append(html('strong','Skill · '+skill.label),html('small',labels[skill.status]??'','muted'));
+  if(skill.steps?.length){
+    const details=html('details',''),list=html('ol','');
+    details.append(html('summary','查看步骤'));
+    for(const step of skill.steps)list.append(html('li',step));
+    details.append(list);section.append(details);
+  }
+  if(skill.items?.length){
+    const list=html('ul','');
+    for(const skillItem of skill.items){
+      const li=html('li',''),button=html('button',skillItem.label,'secondary');
+      button.type='button';
+      button.onclick=()=>{
+        goToWorkbench('agent');
+        const input=$('agent-message');
+        input.value='/skill '+skillItem.name+' ';
+        input.dispatchEvent(new Event('input'));
+        input.focus();
+      };
+      li.append(button,html('span',' '+skillItem.description));list.append(li);
+    }
+    section.append(list);
+  }
+  return section;
+}
+function chatLookupCard(turn,lookup){
+  const card=html('section','','chat-tool-card');
+  const title=lookup.kind==='repo'?'公开仓库文档':'公开来源';
+  card.append(html('strong',title+(lookup.provider?' · '+lookup.provider:'')));
+  if(lookup.query&&['done','empty','running'].includes(lookup.status))card.append(html('p',lookup.query,'muted'));
+  if(lookup.status==='done'){
+    const list=html('ol','','chat-public-results');
+    for(const source of lookup.results??[]){
+      let url;try{url=new URL(source.url);}catch{continue;}
+      if(url.protocol!=='https:'||url.username||url.password)continue;
+      const item=html('li',''),link=html('a',source.title);
+      link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+      item.append(link);
+      if(source.snippet)item.append(html('p',source.snippet,'muted'));
+      list.append(item);
+    }
+    card.append(list);
+    return card;
+  }
+  if(lookup.status==='empty'){card.append(html('p','没有找到公开来源。'));return card;}
+  if(lookup.status==='running'){
+    card.append(html('p','正在核对公开来源…'));
+    card.append(twinButton('刷新结果',async()=>{
+      const source=await api('/api/source/'+turn);
+      if(source.dialogue?.externalLookup)card.replaceWith(chatLookupCard(turn,source.dialogue.externalLookup));
+    }));
+    return card;
+  }
+  if(lookup.status==='blocked'){
+    card.append(html('p','请另发一条只包含公开关键词的查询。'));
+    return card;
+  }
+  if(lookup.status==='disabled'){
+    const control=html('a','打开联网设置','action-link secondary');control.href='/rep-integrations';
+    card.append(html('p','本机联网查询已关闭。'),control);
+    return card;
+  }
+  if(['offer','failed','changed'].includes(lookup.status)){
+    if(lookup.status==='failed'||lookup.status==='changed')card.append(html('p',
+      lookup.status==='changed'?'查询期间权限有变化，请重新核对后再查。':'外部服务暂时未返回可用结果。'));
+    const form=html('form','','chat-public-form'),label=html('label','发送给 '+lookup.provider+' 的'+(lookup.kind==='repo'?'仓库名':'公开关键词'));
+    const input=html('input'),button=html('button',lookup.status==='offer'?'查公开来源':'重试公开查询','secondary');
+    const message=html('p','');
+    message.setAttribute('role','status');
+    input.type='search';input.required=true;input.maxLength=180;input.value=lookup.query??'';input.autocomplete='off';
+    button.type='submit';
+    label.append(input);form.append(label,button,message);card.append(form);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(button.disabled||!input.value.trim())return;
+      input.disabled=button.disabled=true;
+      message.textContent='正在核对公开来源…';
+      try{
+        const result=await agent('external',{turn,kind:lookup.kind,provider:lookup.provider,query:input.value.trim(),confirm:true});
+        card.replaceWith(chatLookupCard(turn,result.externalLookup));
+      }catch(error){message.textContent=error.message;}
+      finally{input.disabled=button.disabled=false;}
+    });
+  }
+  return card;
+}
+function versionChangeLine(item,version,other,verb){
+  const row=html('div','','change-side'),words=html('p','');
+  if(other){
+    const text=item.text,limit=Math.min(text.length,other.text.length);
+    let left=0,end=0;
+    while(left<limit&&text[left]===other.text[left])left++;
+    while(end<limit-left&&text[text.length-end-1]===other.text[other.text.length-end-1])end++;
+    if(left&&/[\uD800-\uDBFF]/u.test(text[left-1]))left--;
+    if(end&&/[\uDC00-\uDFFF]/u.test(text[text.length-end]))end--;
+    words.append(html('span',text.slice(0,left)),html('mark',text.slice(left,text.length-end)),html('span',text.slice(text.length-end)));
+  }else words.textContent=item.text;
+  if(!item.text)words.textContent='（空行）';
+  row.append(html('strong',verb+' · v'+version+(item.changed?' · '+item.changed:'')+(item.visual?' · '+item.visual.label:item.cell?' · '+item.sheet+'!'+item.cell:'')),words);
+  for(const [index,ref] of [item,...(item.more??[])].entries()){
+    row.append(sourceButton((index?'续段':'打开原文')+(ref.visual?' · '+ref.visual.label:ref.page?' · 第 '+ref.page+' 页':'')+' · 第 '+ref.line+' 行',ref.id,ref.line));
+  }
+  return row;
+}
+
+function versionChanges(comparison,preview){
+  const details=html('details','','version-changes'),out=html('div',''),state=html('p','','muted');
+  const more=html('button','查看更多差异','secondary');
+  more.type='button';more.hidden=true;
+  state.setAttribute('role','status');
+  details.append(html('summary','展开全文差异（'+comparison.total+' 处）'),out,state,more);
+  let cursor=0,busy=false;
+  async function load(){
+    if(cursor===null||busy)return;
+    busy=true;more.disabled=true;state.textContent='正在核对两个历史版本…';
+    try{
+      const params=new URLSearchParams({from:comparison.from,to:comparison.to,offset:cursor});
+      const page=await api('/api/version-diff?'+params);
+      if(!details.isConnected)return;
+      for(const change of page.changes){
+        const block=html('section','','version-change '+change.type);
+        if(change.old)block.append(versionChangeLine(change.old,page.from,change.next,change.next?'修改前':'删除'));
+        if(change.next)block.append(versionChangeLine(change.next,page.to,change.old,change.old?'修改后':'新增'));
+        out.append(block);
+      }
+      cursor=page.next;more.hidden=cursor===null;
+      state.textContent='已显示 '+out.children.length+' / '+comparison.total+' 处。';
+    }catch(error){
+      cursor=0;out.replaceChildren();state.textContent=error.message;more.hidden=false;more.textContent='重新核对';
+    }finally{busy=false;more.disabled=false;}
+  }
+  details.addEventListener('toggle',()=>{
+    preview.hidden=details.open;
+    if(details.open&&!out.children.length)void load();
+  });
+  more.addEventListener('click',load);
+  return details;
+}
+
 function drawTurns(turns){
   const list=$('agent-turns');list.replaceChildren();
   if(!turns.length)list.append(html('p','还没有对话。发第一条消息即可开始。','muted'));
@@ -1709,13 +2195,45 @@ function drawTurns(turns){
     const t=html('div','','agent-turn');
     const question=html('div','','turn-question'),answer=html('div','','turn-answer');
     question.append(html('strong','你'),html('p',row.user));
-    answer.append(html('strong','分身'),html('p',row.reply||'原话已保存，回复还未完成。'));
+    answer.append(html('strong','分身'),html('p',row.report?.header||row.reply||'原话已保存，回复还未完成。'));
+    if(row.report){
+      const comparison=row.report.comparison,preview=html('div','','version-preview');
+      for(const entry of row.report.rows){
+        const block=html('div','','project-quote');
+        block.append(html('p',entry.text.replace(/ \[来源 \d+\]$/u,'')));
+        if(entry.source)block.append(sourceButton('来源 '+entry.source+' · 第 '+entry.line+' 行',entry.source,entry.line));
+        if(comparison&&/^(?:新增|删除|修改前|修改后) · /u.test(entry.text))preview.append(block);
+        else answer.append(block);
+      }
+      if(comparison?.total)answer.append(preview,versionChanges(comparison,preview));
+      else if(comparison)answer.append(html('p','可核对的文字没有变化。图片像素和排版未参与比较。','muted'));
+    }
+    if(row.answerModel)answer.append(html('small',row.answerModel.model,'muted'));
+    if(row.project){
+      const link=html('a',row.project.label+' · 项目 Wiki','action-link secondary');
+      link.href='/wiki?'+new URLSearchParams({project:row.project.key});
+      answer.append(link);
+      if(row.correction)answer.append(twinButton('更正'+row.correction.field,()=>{
+        const input=$('agent-message');
+        if(!input.value.trim()){
+          input.value=row.correction.prefix;
+          input.dispatchEvent(new Event('input'));
+        }
+        input.focus();
+      }));
+    }
     t.append(question,answer);
     for(const c of row.archiveHybridCitations??[])t.append(sourceButton('核对历史原文第 '+c.line+' 行',c.source,c.line));
     for(const c of row.archiveAnswerCitations??[])t.append(sourceButton('核对历史回答第 '+c.line+' 行',c.source,c.line));
-    for(const c of row.personalCitations??[])t.append(sourceButton('查看当时的原话',c.source,c.line));
+    const citations=row.report?[]:(row.answerModel?row.citationMap:row.personalCitations)??[];
+    for(const c of citations){
+      const label=citations.length>1?'来源 '+c.source+' · 第 '+c.line+' 行':'查看当时的原话';
+      t.append(sourceButton(label,c.source,c.line));
+    }
     if(row.archiveTitleCitation)t.append(sourceButton('打开历史聊天第 '+row.archiveTitleCitation.line+' 行',row.archiveTitleCitation.source,row.archiveTitleCitation.line));
     t.append(sourceButton('查看对话原文',row.id));
+    if(row.chatSkill)t.append(chatSkillCard(row.chatSkill));
+    if(row.externalLookup)t.append(chatLookupCard(row.id,row.externalLookup));
     if(row.pending){
       const retry=twinButton('仅用站内证据继续',async()=>{
         retry.disabled=true;
@@ -1735,7 +2253,7 @@ function drawTurns(turns){
       for(const [i,src] of d.evidence.entries())entry.append(sourceButton('核对第 '+(i+1)+' 条用户原话',src.source,src.line));
       trialApprove(row.id,entry);t.append(entry);
     }
-    if(row.reply)t.append(replyFeedback(row));
+    if(row.reply&&!personalMode)t.append(replyFeedback(row));
     if(row.reviewAvailable&&!personalMode)t.append(dialogueReviewPanel(row.id));
     list.append(t);
   }
@@ -1882,14 +2400,22 @@ async function loadAgent(){
   if(!localPermit){clearTurnSource();clearLocalReviewPicks();}
   if(!localPermit&&(localSession||localPreparing||localHistory?.count))stopLocal('管事人已暂停，本机模型已停。');
   if(d.profileEnabled===false){$('agent-model').textContent='管事人已暂停分身调用。还可以记录新对话，暂不检索记忆或调用模型。';}
-  else if(personalMode){$('agent-model').textContent='聊天时自动记住明确事实，相关时带上原话。要修改或停用一条记忆，直接说「更正：…」或「忘掉…」。';}
+  else if(personalMode){
+    const model=d.personalRuntime?.dialogue;
+    const status={ready:'语义索引可用',building:'正在建立语义索引',switching:'索引构建中，继续用原模型检索',updating:'正在补齐新资料的索引',
+      'model-unavailable':'向量模型暂不可用，使用文字检索'};
+    const label=model?(model.provider==='ollama'?'本机对话模型 '+model.model:'云端可按轮使用'):
+      d.personalRuntime?.selectedDialogue?'所选模型暂不可用，使用证据问答':null;
+    $('agent-model').textContent=[label,status[d.personalRuntime?.vector],
+      '聊天时自动记住明确事实，相关时带上原话。'].filter(Boolean).join(' · ');
+  }
   else if(d.offline){$('agent-model').textContent=d.hybridStatus==='available'?'本机混合检索已就绪：关键词和语义一起查历史聊天。':'本机独立版默认使用证据问答。'+(d.hybridStatus==='not-verified'?'混合检索会在提问时检查；未就绪时退回基础检索。':'也可选择两份校验通过的本机文件启用 CPU 模型，不联网。');}
   else if(!d.modelReady){$('agent-model').textContent=d.cloudStatus==='owner-disabled'?'这个空间已关闭云端回复。仍可使用站内证据，或手动准备本机模型。':d.cloudStatus==='model-required'?'已配置凭据，但未指定云端模型。继续使用站内证据或准备浏览器本机模型。':'默认是证据模式。云端模型未接通；也可在下方准备浏览器本机模型。';}
   else{$('agent-model').textContent='默认使用证据模式。已配置云端模型，尚未验证能否连接；只有你允许的这轮才尝试云端回复。';}
   const privateOn=localPermit&&d.hybridStatus==='private-configured';
   $('private-hybrid-choice').hidden=!privateOn;$('agent-private-hybrid').disabled=!privateOn;
   if(!privateOn)$('agent-private-hybrid').checked=false;
-  $('agent-options').hidden=!d.modelReady;drawTurns(d.turns);paintLocal();
+  $('agent-options').hidden=!d.modelReady;drawTurns(d.turns);paintLocal();syncComposeScope();
 }
 const agentStatus=s=>$('agent-status').textContent=s;
 $('agent-use-model').addEventListener('change',()=>{
@@ -1993,7 +2519,8 @@ $('agent-source-open').addEventListener('click',async()=>{
 function syncComposeScope(){
   $('compose-scope').textContent=$('agent-use-model').checked
     ?($('agent-use-context').checked?'本轮云端：发送消息与获准资料':'本轮云端：只发送这条消息')
-    :$('agent-use-local').checked?'本轮选择本机模型':$('agent-private-hybrid').checked?'本轮用私有混合检索':'本轮仅用站内资料';
+    :$('agent-use-local').checked?'本轮使用浏览器模型':workflowServer?.personalRuntime?.dialogue?.provider==='ollama'?'本机 Ollama':
+      $('agent-private-hybrid').checked?'本轮用私有混合检索':'本轮仅用站内资料';
 }
 for(const id of ['agent-use-model','agent-use-context','agent-use-local'])
   $(id).addEventListener('change',syncComposeScope);
@@ -2026,7 +2553,8 @@ $('agent-form').addEventListener('submit',async ev=>{
   $('agent-local-history').checked=false;
   const localAnswer=$('agent-local-answer');localAnswer.hidden=true;localAnswer.replaceChildren();
   agentBusy=true;box.disabled=$('agent-send').disabled=$('agent-options').disabled=true;paintLocal();
-  agentStatus('正在保存原话并查找相关资料…');
+  agentStatus(!wantsLocal&&(workflowServer?.personalRuntime?.dialogue?.provider==='ollama'||payload.useModel)?
+    '正在保存原话、查证据并生成答复…':'正在保存原话并查找相关资料…');
   try{
     let local=null,r;
     if(wantsLocal){
@@ -2035,7 +2563,7 @@ $('agent-form').addEventListener('submit',async ev=>{
       localHistory??=createTransientHistory();
       local=await turnWithLocalReply({...pendingMessage,confirmLocal:true,confirmLocalContext:wantsLocalContext,
         confirmLocalHistory:wantsLocalHistory,previousTurns:localHistory.selected(wantsLocalHistory),signal:control.signal},{
-        record:p=>agent('chat',p),permit:p=>agent('local-permit',p),
+        record:p=>agent('chat',personalMode?{...p,skipPersonalModel:true}:p),permit:p=>agent('local-permit',p),
         runLocal:(text,options)=>{
           if(!localPermit||!localSession?.ready)throw Error('本机模型不可用。');
           agentStatus('原话已保存，正在本机生成回复…');return localSession.runLocal(text,options);
@@ -2052,11 +2580,16 @@ $('agent-form').addEventListener('submit',async ev=>{
       local?.reason==='no-evidence'?'已保存原话。本轮没找到可核对的资料，未让模型猜。可以补充项目名或资料里的关键词再问。':
       local?.reason==='evidence-changed'?'已保存原话。生成期间资料发生变化，没有显示旧回复，请重新提问。':
       local?.reason==='uncited-title-draft'?'已找到你点名的资料。本机模型没有给出可核对的引用，只显示原文。':null;
-    agentStatus((localEvidenceNotice??(r.retrievalStatus==='basic-fallback'?'本轮未跑通双路检索，已退回基础证据查找。':r.retrievalStatus==='hybrid'?'本轮已完成关键词和语义检索，引用以当前原文为准。':statusMessage))+(r.choices?'发现 '+r.choices+' 条候选。你可以核对原话，再决定是否写入记忆。':''));
+    const personalNotice=r.personalModelIssue?'生成回复暂不可用，已保留原话和可核对的证据。':
+      r.retrievalStatus==='semantic'?'已从本机语义索引找回相关原文。':
+      r.retrievalStatus==='mixed'?'已结合关键词和本机语义检索找回原文。':
+      r.retrievalStatus==='index-pending'?'原话已保存，后台正在更新语义索引。':null;
+    agentStatus((personalNotice??localEvidenceNotice??(r.retrievalStatus==='basic-fallback'?'本轮未跑通双路检索，已退回基础证据查找。':r.retrievalStatus==='hybrid'?'本轮已完成关键词和语义检索，引用以当前原文为准。':statusMessage))+(r.choices?'发现 '+r.choices+' 条候选。你可以核对原话，再决定是否写入记忆。':''));
     await loadAgent();
+    if(personalMode)window.dispatchEvent(new CustomEvent('twin:projects-changed'));
     if(localPermit&&(!payload.useModel||r.scopeOptions?.archiveTitle)&&!wantsLocal&&r.scopeOptions&&r.mode==='evidence'){
       offerScopeChoice(savedTurnID,r.scopeOptions);
-    }else if(localPermit&&!payload.useModel&&!r.clarification&&r.mode!=='paused'&&!localTurn?.signal.aborted){
+    }else if(!personalMode&&localPermit&&!payload.useModel&&!r.clarification&&r.mode!=='paused'&&!localTurn?.signal.aborted){
       turnSourceScope={id:savedTurnID,provided:wantsLocalContext&&local?.localReply?local.providedReferences:undefined};
       $('agent-source-inspect').hidden=false;
     }
@@ -2075,7 +2608,7 @@ $('agent-form').addEventListener('submit',async ev=>{
           html('p',conflict.from==='current'?'你在本轮写的原话：':'本轮允许读取的较早原话：'),original,draft);
       }else localAnswer.append(html('p',local.localReply));
       if(wantsLocalContext&&!exactDecision)localAnswer.append(html('p',local.referenceCount?'本轮在本机读取 '+local.referenceCount+' 条参考。模型回复仍可能有误，以原文为准。':'本轮没有找到可用的相关资料。','muted'));
-      if(local.historyCount&&!exactQuote)localAnswer.append(html('p','本轮续接本页 '+local.historyCount+' 条你的原话（每条最多 140 字），没有把旧模型回复交给模型。','muted'));
+      if(local.historyCount&&!exactQuote)localAnswer.append(html('p',personalMode?'本轮结合了最近 '+local.historyCount+' 条你的原话。':'本轮续接本页 '+local.historyCount+' 条你的原话（每条最多 140 字），没有把旧模型回复交给模型。','muted'));
       if(local.referenceCount&&!local.linkedReferences?.length)localAnswer.append(html('p','这段回复没有给出可点回的来源，不能当作有原文支持的结论。','muted'));
       for(const r of local.linkedReferences??[])localAnswer.append(sourceButton('核对引用 '+r.number,r.source,r.line));
       if(local.providedReferences?.length){
@@ -2916,7 +3449,7 @@ async function loadSupplementPanel(source,area,focusLine){
   try{
     const data=await archiveSupplement({source});
     if(!area.isConnected||!area.contains(loading))return;
-    area.replaceChildren(html('p','这里只列出已核对分支中有附件标记、且未拆分的消息。手动补档只是你提供的辅助文字，不代表恢复了原附件。','muted'));
+    area.replaceChildren(html('p','这里只列出已核对分支中有附件标记、且未拆分的消息。手动补档保留辅助文字，原件匹配结果见对应消息。','muted'));
     if(!data.anchors.length){area.append(html('p','没有可补档的完整消息。其他分支或拆分片段仍可查原文。'));return;}
     let choices;
     if(data.current){

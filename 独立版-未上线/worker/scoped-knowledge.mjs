@@ -142,7 +142,7 @@ async function scopedKnowledgeAPI(db,owner,p,localIndex=null){
     const normalized=compare(question);
     if(!normalized)fail('请填写知识库问题。');
     // Exact curated question matching; no probabilistic answers or ambient context.
-    const faqs=await scopedList(db,owner,'faq',space.id,base.id);
+    const faqs=await scopedList(db,owner,'faq',space.id,base.id,null,-1);
     const exact=faqs.filter(item=>compare(item.question)===normalized);
     if(exact.length>1)return {kind:'ambiguous',options:exact.map(({id,question})=>({id,question}))};
     const latest=await scopedRow(db,owner,'space',space.id);

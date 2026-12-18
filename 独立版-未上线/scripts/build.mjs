@@ -20,7 +20,7 @@ await cp('drizzle','dist/drizzle',{recursive:true});
 const assets={};
 assets['twin-scan-local.mjs']=await readFile('scripts/twin-scan-local.mjs','utf8');
 for(const name of ['scoped-knowledge.html','scoped-knowledge.css','scoped-knowledge.mjs','scoped-viewer.html','scoped-viewer.mjs'])assets[name]=await readFile('web/'+name,'utf8');
-for(const name of ['index.html','style.css','ui.js','archive.js','archive-format.mjs','archive-copy-format.mjs','local-dialogue.mjs','local-check.mjs','context.mjs','local-session.mjs','pdf-text.mjs','pdf-extract.mjs','wiki.html','wiki.css','wiki.mjs','extract.html','extract.mjs','material-admin.html','material-admin.mjs','rep-integrations.html','rep-integrations.css','rep-integrations.mjs','private-objects.html','private-objects.mjs'])assets[name]=await readFile('web/'+name,'utf8');
+for(const name of ['index.html','style.css','ui.js','archive.js','archive-format.mjs','archive-copy-format.mjs','local-dialogue.mjs','local-check.mjs','context.mjs','local-session.mjs','pdf-text.mjs','pdf-extract.mjs','wiki.html','wiki.css','wiki.mjs','personal-projects.mjs','extract.html','extract.mjs','material-admin.html','material-admin.mjs','rep-integrations.html','rep-integrations.css','rep-integrations.mjs','private-objects.html','private-objects.mjs'])assets[name]=await readFile('web/'+name,'utf8');
 for(const name of ['personal-space.mjs','personal-space-format.mjs','model-control.mjs','model-catalog.mjs'])assets[name]=await readFile('web/'+name,'utf8');
 assets['index.html']=assets['index.html'].replace('</body>','<script type="module" src="/personal-space.mjs"></script><script type="module" src="/model-control.mjs"></script><script type="module" src="/model-catalog.mjs"></script></body>');
 assets['local-weights.mjs']=await readFile('experiments/browser-local/local-weights.mjs','utf8');
@@ -65,7 +65,8 @@ const scopedViewerRuntime=await readFile('worker/scoped-viewer.mjs','utf8');
 const privateSettings=assets['personal-space-format.mjs']+'\n'+await readFile('worker/personal-space.mjs','utf8')+'\n'+await readFile('web/model-control-format.mjs','utf8')+'\n'+await readFile('worker/model-control.mjs','utf8')+'\n'+await readFile('web/model-catalog-format.mjs','utf8')+'\n'+await readFile('worker/model-catalog.mjs','utf8');
 const repIntegrations=await readFile('web/rep-integrations-format.mjs','utf8')+'\n'+await readFile('worker/rep-integrations.mjs','utf8');
 const extractRuntime=(await readFile('web/extract-format.mjs','utf8')).replace(/^import [^\n]+\n/u,'')+'\n'+await readFile('worker/extract.mjs','utf8');
-const personalMemoryRuntime=await readFile('worker/personal-memory.mjs','utf8');
+const sheetRuntime=(await readFile('web/sheet-formulas.mjs','utf8')).replace(/^export /gmu,'');
+const personalMemoryRuntime='const sheetEngine=(()=>{\n'+sheetRuntime+'\nreturn {analyzeWorkbook,formulaLinks,linkFingerprint};})();\n'+(await Promise.all(['personal-memory','personal-vector','personal-model','personal-projects','project-changes','project-reports','version-diff','version-time','linked-sheets','sheet-trace','version-chat','project-facts','original-links','original-files','chat-tools','public-mcp'].map(name=>readFile('worker/'+name+'.mjs','utf8')))).join('\n');
 const output=a=>'const ASSETS = '+JSON.stringify(a)+';\n'+runtime+'\n'+recover+'\n'+supplement+'\n'+wikiRuntime+'\n'+privateSettings+'\n'+extractRuntime+'\n'+repIntegrations+'\n'+scopedKnowledgeRuntime+'\n'+scopedViewerRuntime+'\n'+personalMemoryRuntime;
 const staging=await mkdtemp(join(tmpdir(),'twin-standalone-'));
 try{
@@ -75,9 +76,17 @@ try{
   await writeFile(join(staging,'worker.mjs'),output(portable));
   await writeFile(join(staging,'restore.mjs'),assets['restore-twin.mjs']);
   await writeFile(join(staging,'schema.sql'),schema);
-  const extras=['start.mjs','hybrid-local.mjs','hybrid-gateway.mjs','scoped-hybrid-coordinator.mjs','scoped-hybrid-local.mjs','ollama-probe.mjs','embed-local.py','hybrid-linux.sh','使用说明.md','Dockerfile','compose.yaml','.dockerignore'];
+  const extras=['start.mjs','file-links.mjs','file-checks.mjs','inspect-original.mjs','office-convert.mjs','embedded.mjs','auto-ocr.mjs','vision-ocr.swift','original-files.mjs','full-backup.mjs','hybrid-local.mjs','hybrid-gateway.mjs','scoped-hybrid-coordinator.mjs','scoped-hybrid-local.mjs','ollama-probe.mjs','embed-local.py','hybrid-linux.sh','使用说明.md','Dockerfile','compose.yaml','.dockerignore'];
   for(const name of extras)await cp(join('standalone',name),join(staging,name));
+  await cp('scripts/twin-scan-local.mjs',join(staging,'twin-scan-local.mjs'));extras.push('twin-scan-local.mjs');
   await cp('web/material-chunks.mjs',join(staging,'material-chunks.mjs'));extras.push('material-chunks.mjs');
+  for(const name of ['pdf-extract.mjs','materials.mjs']){
+    await writeFile(join(staging,name),assets[name]);extras.push(name);
+  }
+  for(const name of ['pdf','pdf.worker']){
+    await cp(require.resolve('pdfjs-dist/legacy/build/'+name+'.min.mjs'),join(staging,name+'.mjs'));
+    extras.push(name+'.mjs');
+  }
   const tar=execFileSync('tar',['-czf','-','-C',staging,'worker.mjs','restore.mjs','schema.sql',...extras],{maxBuffer:8*1024*1024});
   assets['standalone-package']=tar.toString('base64');
   await writeFile('dist/standalone.tar.gz',tar);

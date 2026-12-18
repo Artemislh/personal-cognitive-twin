@@ -30,9 +30,10 @@ async function governorAPI(env,owner,path,p){
       SELECT ?,?,?,?,?,?,?,? WHERE COALESCE((SELECT MAX(rev) FROM note_versions WHERE owner=? AND source_key=?),0)=? RETURNING rev`)
       .bind(owner,GOVERNANCE_KEY,'角色权限',body,'[]',digest,new Date().toISOString(),p.expected+1,owner,GOVERNANCE_KEY,p.expected).first();
     if(!written)fail('权限已在别处修改，请刷新。',409);
+    env.TWIN_FILE_CHECKS?.policyChanged(p.enabled);
     env.TWIN_LOCAL_PROCESS?.changeCheck?.view(written.rev);
     env.TWIN_LOCAL_PROCESS?.reviewCheck?.invalidate(written.rev);
-    if(p.enabled)env.TWIN_WAKE_PERSONAL_MEMORY?.();
+    if(p.enabled){env.TWIN_WAKE_PERSONAL_MEMORY?.();env.TWIN_WAKE_PERSONAL_VECTOR?.();}
     return {enabled:p.enabled,revision:written.rev};
   }
   const policy=await governance(db,owner);

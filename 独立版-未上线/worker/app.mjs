@@ -116,9 +116,10 @@ async function preflightArchive(db,owner,input){
   if(read.results.length!==items.length)fail('未能核对这批档案，请重试。',503);
   return {parts:items.map(({key,digest},i)=>({key,digest,state:read.results[i].state}))};
 }
-async function graph(db,owner,history){
-  const sources=await db.prepare(`SELECT v.id,v.source_key,v.title,v.rev,v.created_at,
-    v.rev=(SELECT MAX(z.rev) FROM note_versions z WHERE z.owner=v.owner AND z.source_key=v.source_key) AS active
+async function graph(db,owner,history,personalMode=false){
+  const sources=await db.prepare(`SELECT v.id,v.source_key,v.title,${personalMode?originalRevisionOf('v'):'v.rev'} AS rev,v.created_at,
+    (v.rev=(SELECT MAX(z.rev) FROM note_versions z WHERE z.owner=v.owner AND z.source_key=v.source_key)
+    ${personalMode?'AND '+activeOriginalNote('v'):''}) AS active
     FROM note_versions v WHERE v.owner=? AND (substr(v.source_key,1,1)<>'~' OR substr(v.source_key,1,10)='~dialogue-') ORDER BY v.id DESC LIMIT 200`).bind(owner).all();
   const f=await db.prepare(`WITH selected AS
     (SELECT v.id,v.title,v.rev,v.facts,
@@ -149,8 +150,32 @@ async function handler(request,env){
     return json(await cloudCurationFixture());
   }
   if(!owner)return json({error:'请先使用有权限的 ChatGPT 账号登录。'},401);
+  if(env.TWIN_PERSONAL_MODE===true&&path==='/api/version-diff'&&request.method==='GET')return versionDiffAPI(env,owner,url);
+  if(env.TWIN_PERSONAL_MODE===true&&env.TWIN_ORIGINAL_FILES){
+    if(path==='/api/documents/missing'&&request.method==='GET'&&env.TWIN_FILE_LINKS){
+      const offset=Number(url.searchParams.get('offset')??0);
+      if(!Number.isSafeInteger(offset)||offset<0)fail('请选择有效位置。');
+      return json(env.TWIN_FILE_LINKS.status(url.searchParams.get('linked')==='1',20,offset));
+    }
+    if(path==='/api/documents/checks'&&request.method==='GET'&&env.TWIN_FILE_CHECKS)
+      return json(env.TWIN_ORIGINAL_FILES.checkStatus(owner));
+    if(path==='/api/documents/office'&&request.method==='POST'&&!url.search&&env.TWIN_OFFICE)
+      return originalOfficePreview(request,env);
+    if(path==='/api/documents/ocr'&&request.method==='POST'&&!url.search&&env.TWIN_LOCAL_OCR)
+      return originalFileOCR(request,env);
+    if(path===FILE_UPLOAD&&request.method==='POST')return originalFileUpload(request,env,owner);
+    const file=path.match(/^\/api\/original-file\/([1-9][0-9]{0,13})\/(download|versions|activate|figure)$/u);
+    if(file)return originalFileRoute(request,env,owner,url,Number(file[1]),file[2]);
+  }
+  if(path==='/api/backup/full'&&request.method==='GET'&&env.TWIN_PERSONAL_MODE===true&&env.TWIN_FULL_BACKUP){
+    const backup=await env.TWIN_FULL_BACKUP();
+    return new Response(backup.body,{headers:{...HEADERS,'Content-Type':'application/octet-stream','Content-Length':String(backup.size),
+      'Content-Disposition':'attachment; filename="personal-cognitive-twin-'+new Date().toISOString().slice(0,10)+'.twin-backup"'}});
+  }
   if(path==='/mcp')return repMcpAPI(request,env,owner);
   if(path==='/api/rep-integrations')return repIntegrationsAPI(request,env,owner);
+  if(path==='/api/agent/external'&&request.method==='POST'&&env.TWIN_PERSONAL_MODE===true&&env.TWIN_PUBLIC_TOOLS===true)
+    return chatExternalAPI(request,env,owner);
   if(request.method==='GET'&&['/rep-integrations','/rep-integrations.mjs','/rep-integrations.css'].includes(path)){
     const type=path.endsWith('.mjs')?'text/javascript':path.endsWith('.css')?'text/css':'text/html';
     return new Response(ASSETS[path.slice(1)+(type==='text/html'?'.html':'')],{headers:{...HEADERS,'Content-Type':type+'; charset=utf-8'}});
@@ -178,13 +203,18 @@ async function handler(request,env){
   if(path.startsWith('/api/private-objects/'))
     return privateObjectAPI(request,env,owner,path.slice('/api/private-objects/'.length));
   if(path==='/api/personal-space')return personalSpaceAPI(request,env,owner);
+  if(path==='/api/personal-projects'&&request.method==='GET'&&env.TWIN_PERSONAL_MODE===true){
+    if(!env.DB)fail('数据库尚未就绪。',503);
+    return json(await personalProjectsApi(env.DB,owner,url.searchParams.get('project'),url.searchParams.get('history')==='1'));
+  }
   if(path==='/api/model-catalog')return modelCatalogApi(request,env,owner);
   if(path==='/api/model-control')return modelControlApi(request,env,owner);
-  if(request.method==='GET'&&['/personal-space.mjs','/personal-space-format.mjs','/model-control.mjs','/model-catalog.mjs'].includes(path))
+  if(request.method==='GET'&&['/personal-space.mjs','/personal-space-format.mjs','/model-control.mjs','/model-catalog.mjs','/personal-projects.mjs'].includes(path))
     return new Response(ASSETS[path.slice(1)],{headers:{...HEADERS,'Content-Type':'text/javascript; charset=utf-8'}});
   if(request.method==='GET'&&Object.hasOwn(wikiAssets,path)){
     const [file,type]=wikiAssets[path];
-    return new Response(ASSETS[file],{headers:{...HEADERS,'Content-Type':type+'; charset=utf-8'}});
+    const asset=path==='/wiki'&&env.TWIN_PERSONAL_MODE===true?ASSETS[file].replace('<body>','<body data-personal="true">'):ASSETS[file];
+    return new Response(asset,{headers:{...HEADERS,'Content-Type':type+'; charset=utf-8'}});
   }
   if(request.method==='POST'&&path===GRAPH_EXTRACT_API){
     if(!env.DB)fail('数据库尚未就绪。',503);
@@ -238,7 +268,7 @@ async function handler(request,env){
         ...(name==='index.html'?{'Content-Security-Policy':HEADERS['Content-Security-Policy']+"; frame-src 'self'; worker-src 'self'"}:{})}});
     }
     const db=env.DB;if(!db)fail('数据库尚未就绪。',503);
-    if(path==='/api/graph')return json(await graph(db,owner,url.searchParams.get('history')==='1'));
+    if(path==='/api/graph')return json(await graph(db,owner,url.searchParams.get('history')==='1',env.TWIN_PERSONAL_MODE===true));
     const source=path.match(/^\/api\/source\/([0-9]{1,14})$/u);
     if(source){
       const row=await db.prepare(`SELECT v.id,v.source_key,v.title,v.body,v.rev,v.created_at,
@@ -246,13 +276,28 @@ async function handler(request,env){
         FROM note_versions v WHERE v.owner=? AND v.id=?`).bind(owner,+source[1]).first();
       if(!row||[SPACE_SETTINGS_KEY,MODEL_CONTROL_KEY,MODEL_CATALOG_KEY,REP_INTEGRATIONS_KEY].includes(row.source_key)||row.source_key.startsWith('~material-config-')||row.source_key.startsWith(SCOPED_PREFIX))return json({error:'找不到这条资料。'},404);
       const {original_body,...sourceRecord}=row;
+      if(env.TWIN_FILE_LINKS){
+        const origin=row.source_key.startsWith(CHAT)&&row.rev===2?
+          await db.prepare('SELECT id FROM note_versions WHERE owner=? AND source_key=? AND rev=1').bind(owner,row.source_key).first():row;
+        const links=origin?env.TWIN_FILE_LINKS.related(origin.id):[];
+        if(links.length&&origin.id!==row.id)sourceRecord.fileLinkOrigin=origin.id;
+        if(links.length)sourceRecord.fileLinks=links;
+      }
       if(row.source_key.startsWith(CHAT)){
         const [visible]=await maskUnavailableDialogueCitations(db,owner,[row]);
-        return json({...sourceRecord,body:visible.body,dialogue:decodeDialogue(visible.body,row.rev,original_body)});
+        const dialogue=decodeDialogue(visible.body,row.rev,original_body);
+        const generated=env.TWIN_PERSONAL_MODE===true&&dialogue&&row.rev===2?(await readPersonalOutputs(db,owner,[row.id])).get(row.id):null;
+        const tools=env.TWIN_PERSONAL_MODE===true&&dialogue&&row.rev===2?(await readChatToolTurns(db,owner,[row.id])).get(row.id):null;
+        return json({...sourceRecord,body:generated?original_body+DIALOGUE_REPLY_HEADER+generated.reply:visible.body,
+          dialogue:dialogue?{...dialogue,...generated,...tools}:null});
       }
       if(row.source_key.startsWith(SUPPLEMENT_KEY))
         return json({...sourceRecord,manualSupplement:true,supplementOrigin:await supplementOrigin(db,owner,row.source_key)});
-      if(!row.source_key.startsWith('archive-'))return json(sourceRecord);
+      if(!row.source_key.startsWith('archive-')){
+        const originalFile=env.TWIN_ORIGINAL_FILES?.info(owner,row.id,await projectDirectory(db,owner));
+        if(originalFile?.cells)await resolvedSheetProof(db,owner,originalFile,row.id);
+        return json(originalFile?{...sourceRecord,originalFile}:sourceRecord);
+      }
       if(row.source_key.startsWith(ARCHIVE_COPY_KEY))return json({...sourceRecord,archiveFormat:'raw-only',archiveCopy:readArchiveCopy(row.body)});
       const records=archiveRecords(row.body);
       return json({...sourceRecord,archiveFormat:records?'indexed':'raw-only',archiveAttachments:!!records?.some(m=>m.attachmentCoverage==='omitted')});
@@ -260,10 +305,11 @@ async function handler(request,env){
     if(path==='/api/search'){
       const q=(url.searchParams.get('q')||'').trim();
       if(q.length<1||q.length>100)fail('请输入 1 至 100 字。');
-      const result=await db.prepare(`SELECT v.id,v.source_key,v.title,v.body,v.rev,v.created_at,
+      const result=await db.prepare(`SELECT v.id,v.source_key,v.title,v.body,${env.TWIN_PERSONAL_MODE===true?originalRevisionOf('v'):'v.rev'} AS rev,v.created_at,
         CASE WHEN substr(v.source_key,1,10)=? AND v.rev=2 THEN (SELECT o.body FROM note_versions o
           WHERE o.owner=v.owner AND o.source_key=v.source_key AND o.rev=1) END AS original_body
         FROM note_versions v WHERE v.owner=? AND (substr(v.source_key,1,1)<>'~' OR substr(v.source_key,1,10)=?)
+        ${env.TWIN_PERSONAL_MODE===true?'AND '+activeOriginalNote('v'):''}
         AND (instr(lower(v.title),lower(?))>0 OR instr(lower(v.body),lower(?))>0 OR instr(lower(v.source_key),lower(?))>0)
         ORDER BY v.id DESC LIMIT 90`).bind(CHAT,owner,CHAT,q,q,q).all();
       const visible=await maskUnavailableDialogueCitations(db,owner,result.results);
@@ -276,7 +322,8 @@ async function handler(request,env){
       const result=await db.prepare(`SELECT id,source_key,title,body,facts,rev,created_at FROM note_versions WHERE owner=? AND source_key NOT GLOB '~scope-access-*' AND substr(source_key,1,7)<>? AND source_key<>? AND CASE WHEN source_key GLOB '~transfer-*' THEN json_extract(body,'$.state')='scored' ELSE 1 END ORDER BY id`).bind(owner,TRACE,ARCHIVE_LEASE).all();
       const bases=new Map(result.results.filter(r=>r.rev===1&&r.source_key.startsWith(CHAT)).map(r=>[r.source_key,r.body]));
       const sources=result.results.filter(r=>!r.source_key.startsWith('~')||r.source_key.startsWith(CHAT));
-      const exportedSources={exists:new Set(sources.map(r=>r.id)),current:new Set(new Map(sources.map(r=>[r.source_key,r.id])).values())};
+      const exportedSources={exists:new Set(sources.map(r=>r.id)),current:new Set(new Map(sources.map(r=>[r.source_key,r.id])).values()),
+        dialogueOriginals:new Set(sources.filter(r=>r.source_key.startsWith(CHAT)&&r.rev===1).map(r=>r.id))};
       const visible=await maskUnavailableDialogueCitations(db,owner,result.results.map(r=>r.rev===2&&r.source_key.startsWith(CHAT)?
         {...r,original_body:bases.get(r.source_key)}:r),exportedSources);
       const records=visible.map(({original_body,...r})=>({...r,facts:JSON.parse(r.facts)})),captured_at=new Date().toISOString();
@@ -377,7 +424,7 @@ async function handler(request,env){
   if(request.method==='POST'&&['/api/twin/ask','/api/twin/timeline','/api/twin/compare','/api/twin/history','/api/twin/propose','/api/twin/confirm','/api/twin/score','/api/twin/stats','/api/twin/reviews','/api/twin/study','/api/twin/changes','/api/twin/patterns'].includes(path)){
     const p=await getInput(request);
     if(!env.DB)fail('数据库尚未就绪。',503);
-    const result=await harness(env.DB,owner,path,p);
+    const result=await harness(env.DB,owner,path,p,env.TWIN_PERSONAL_MODE===true);
     if(path==='/api/twin/propose'&&p.importHandoff!==undefined)return json(result);
     return controlledResponse(env.DB,owner,path,result);
   }
@@ -409,7 +456,13 @@ async function handler(request,env){
     const p=await getInput(request);
     if(!env.DB)fail('数据库尚未就绪。',503);
     if(p.confirm!==true||typeof p.source!=='string'||!/^document-[0-9a-f]{40}-(?:p[0-9]{3}-)?[0-9]{3}$/u.test(p.source))fail('请先在本机核对并选择要保存的资料。');
+    if(env.TWIN_ORIGINAL_FILES)await ensureUnmanagedNote(env.DB,owner,p.source);
     const result=await save(env.DB,owner,{source:p.source,title:p.title,body:p.body,raw_only:true},false,true);
+    if(!result.unchanged){
+      env.TWIN_WAKE_PERSONAL_VECTOR?.();
+      env.TWIN_WAKE_PERSONAL_MEMORY?.();
+      await refreshPersonalProjectSource(env,owner,result.id).catch(()=>tally(env.DB,owner,'system.error'));
+    }
     return json(result,result.unchanged?200:201);
   }
   if(request.method==='POST'&&path==='/api/archive/copy'){
@@ -431,17 +484,31 @@ async function handler(request,env){
     if(!env.DB)fail('数据库尚未就绪。',503);
     if(path==='/api/delete'){
       const id=p.id;if(!Number.isSafeInteger(id)||id<1||p.confirm!==true)fail('请确认删除。');
+      const fileBranch=env.TWIN_PERSONAL_MODE===true?` OR id IN (
+        SELECT part.source FROM original_file_segments clicked
+        JOIN original_file_revisions picked ON picked.owner=clicked.owner AND picked.id=clicked.revision
+        JOIN original_file_revisions sibling ON sibling.owner=picked.owner AND sibling.name_key=picked.name_key
+        JOIN original_file_segments part ON part.owner=sibling.owner AND part.revision=sibling.id
+        WHERE clicked.owner=? AND clicked.source=?)`:'';
       const change=await env.DB.prepare(`WITH target AS MATERIALIZED (
-        SELECT id, source_key FROM note_versions WHERE owner=? AND source_key=(
+        SELECT id, source_key FROM note_versions WHERE owner=? AND (source_key=(
           SELECT source_key FROM note_versions WHERE owner=? AND id=? AND (substr(source_key,1,1)<>'~' OR substr(source_key,1,10)='~dialogue-'))
-        )
+        ${fileBranch}))
         DELETE FROM note_versions WHERE owner=? AND (
           id IN (SELECT id FROM target) OR CASE WHEN substr(source_key,1,1)='~' AND json_valid(body)
            THEN (json_extract(body,'$.source') IN (SELECT id FROM target) OR json_extract(body,'$.turn') IN (SELECT id FROM target) OR ((substr(source_key,1,15)='~trace-consult-' OR substr(source_key,1,7)='~trial-') AND json_extract(body,'$.priorSource') IN (SELECT id FROM target))) ELSE 0 END
-        )`).bind(owner,owner,id,owner).run();
+        )`).bind(owner,owner,id,...(fileBranch?[owner,id]:[]),owner).run();
+      if(env.TWIN_PERSONAL_MODE===true&&change.meta?.changes)await env.DB.prepare(
+        `DELETE FROM personal_model_outputs AS o WHERE o.owner=? AND NOT (${personalOutputPinsSQL})`).bind(owner).run();
       return controlledResponse(env.DB,owner,path,{deleted:change.meta?.changes||0});
     }
+    if(env.TWIN_ORIGINAL_FILES)await ensureUnmanagedNote(env.DB,owner,p.source);
     const result=await save(env.DB,owner,p);
+    if(!result.unchanged){
+      env.TWIN_WAKE_PERSONAL_VECTOR?.();
+      if(env.TWIN_PERSONAL_MODE===true||isIndexedPartKey(p.source))env.TWIN_WAKE_PERSONAL_MEMORY?.();
+      await refreshPersonalProjectSource(env,owner,result.id).catch(()=>tally(env.DB,owner,'system.error'));
+    }
     return controlledResponse(env.DB,owner,p.source?.startsWith?.('archive-')?'/internal/bulk':path,result,result.unchanged?200:201);
   }
   return json({error:'找不到这项内容。'},404);
